@@ -1,4 +1,4 @@
-import requests, os, datetime
+import requests, os, datetime, time
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
@@ -74,12 +74,23 @@ def check_coin(symbol, display):
                 i += 2
             else:
                 i += 1
+
+        # --- DUPLICATE FIX + SIGNAL ALERT YAHAN SE SHURU ---
+        # Trigger candle kab band hui, uska time
+        trigger_close_time = int(r[-2][0]) / 1000 + 300
+        trigger_age_min = (time.time() - trigger_close_time) / 60
+
         sig_o = float(r[-3][1]); sig_c = float(r[-3][4]); sig_h = float(r[-3][2]); sig_l = float(r[-3][3])
         sig_ema = ema_list[-3]
         trig_h = float(r[-2][2]); trig_l = float(r[-2][3])
         risk = abs(sig_h - sig_l)
         is_entry = False
-        if sig_c < sig_ema and sig_c > sig_o and trig_h > sig_h:
+
+        if trigger_age_min > 6:
+            # Purani Entry hai, dobara mat bhejo
+            is_entry = False
+            main = f"⏳ OLD ENTRY {display} @ {price:.2f} | Pehle bhej di hai, dobara nahi bhej raha"
+        elif sig_c < sig_ema and sig_c > sig_o and trig_h > sig_h:
             main = f"🟢 LONG {display} @ {price:.2f}\nEntry {sig_h:.2f} | SL {sig_l:.2f} | TP {sig_h + risk:.2f}"
             is_entry = True
         elif sig_c > sig_ema and sig_c < sig_o and trig_l < sig_l:
@@ -87,10 +98,26 @@ def check_coin(symbol, display):
             is_entry = True
         else:
             main = f"⏳ NO ENTRY {display} @ {price:.2f} | EMA {sig_ema:.2f}"
+
+        # --- SIGNAL ALERT - Entry se pehle wala ---
+        # r[-2] = Abhi band hui candle, isko Signal maanenge
+        sig2_o = float(r[-2][1]); sig2_c = float(r[-2][4]); sig2_h = float(r[-2][2]); sig2_l = float(r[-2][3])
+        sig2_ema = ema_list[-2]
+        is_signal = False
+        signal_text = ""
+        # Signal bhi sirf naya hona chahiye, purana Signal dobara mat bhejo
+        if trigger_age_min <= 6:
+            if sig2_c < sig2_ema and sig2_c > sig2_o:
+                is_signal = True
+                signal_text = f"⚠️ SIGNAL BANA HAI {display} - LONG ka chance\nSignal Candle band hui 5 EMA ke neeche @ {sig2_c:.2f}\nAb Trigger ka wait karo: Agli candle {sig2_h:.2f} ke upar band hui to ENTRY banegi\nEntry hogi: {sig2_h:.2f} | SL: {sig2_l:.2f}"
+            elif sig2_c > sig2_ema and sig2_c < sig2_o:
+                is_signal = True
+                signal_text = f"⚠️ SIGNAL BANA HAI {display} - SHORT ka chance\nSignal Candle band hui 5 EMA ke upar @ {sig2_c:.2f}\nAb Trigger ka wait karo: Agli candle {sig2_l:.2f} ke neeche band hui to ENTRY banegi\nEntry hogi: {sig2_l:.2f} | SL: {sig2_h:.2f}"
+
         paper = f"Paper: Bal {balance:.0f} | W {wins} L {losses} | Open: {open_trade if open_trade else 'Nahi'}"
-        return {"text": main + "\n" + paper, "is_entry": is_entry, "display": display}
+        return {"text": main + "\n" + paper, "is_entry": is_entry, "is_signal": is_signal, "signal_text": signal_text, "display": display}
     except Exception as e:
-        return {"text": f"Error {display}: {e}", "is_entry": False, "display": display}
+        return {"text": f"Error {display}: {e}", "is_entry": False, "is_signal": False, "signal_text": "", "display": display}
 
 try:
     tickers = get_json("/api/v3/ticker/24hr")
@@ -113,11 +140,17 @@ try:
             results.append(res)
     results = [r for r in results if r is not None]
     entries = [r for r in results if r["is_entry"]]
+    signals = [r for r in results if r.get("is_signal") and not r["is_entry"]]
     now_utc = datetime.datetime.utcnow()
     now_ist = now_utc + datetime.timedelta(hours=5, minutes=30)
     is_hourly = now_ist.minute < 10
     if entries:
         msg = "🚨 ENTRY BANI!\n\n" + "\n\n".join([r["text"] for r in entries])
+        print(msg)
+        send(msg)
+    elif signals:
+        # Entry nahi bani, par Signal ban gaya hai - Pehle se alert bhejo
+        msg = "⚠️ SIGNAL ALERT - Pehle se taiyaar raho!\n\n" + "\n\n".join([r["signal_text"] for r in signals])
         print(msg)
         send(msg)
     elif is_hourly:
