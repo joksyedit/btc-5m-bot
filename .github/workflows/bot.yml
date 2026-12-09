@@ -13,6 +13,8 @@ jobs:
           python-version: '3.11'
       - name: Install requests
         run: pip install requests
+      - name: Test Telegram Token
+        run: curl -s https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/getMe
       - name: Run python bot.py
         run: python bot.py
         env:
