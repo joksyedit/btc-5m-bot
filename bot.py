@@ -1,4 +1,4 @@
-import requests, os, datetime
+import requests, os, datetime, json
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
@@ -6,10 +6,23 @@ CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 def send(msg):
     try:
         url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-        requests.post(url, data={"chat_id": CHAT_ID, "text": msg}, timeout=15)
-        print("Telegram Sent")
+        r = requests.post(url, data={"chat_id": CHAT_ID, "text": msg}, timeout=15)
+        print("Telegram Sent - Status:", r.status_code)
     except Exception as e:
         print("Telegram Error:", e)
+
+def get_json(url):
+    # Binance kabhi block karta hai, isliye 3 endpoint try karenge
+    urls = [url, url.replace("api.binance.com", "api.binance.us"), url.replace("api.binance.com", "data-api.binance.vision")]
+    for u in urls:
+        try:
+            r = requests.get(u, timeout=15)
+            data = r.json()
+            return data
+        except Exception as e:
+            print(f"Fetch fail {u}: {e}")
+            continue
+    return None
 
 def get_ema(closes):
     ema_list = []
@@ -22,14 +35,23 @@ def get_ema(closes):
 
 def check_coin(symbol, display):
     try:
-        r = requests.get(f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=5m&limit=50", timeout=15).json()
+        r = get_json(f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=5m&limit=50")
+        # FIX 1: Agar r dict ya string hai, matlab Binance ne error diya
+        if isinstance(r, dict):
+            print(f"Binance Error {display}: {r}")
+            return None
+        if isinstance(r, str):
+            try:
+                r = json.loads(r)
+            except:
+                return None
         if not isinstance(r, list) or len(r) < 10:
+            print(f"No data {display}: {r}")
             return None
         closes = [float(x[4]) for x in r]
         price = closes[-1]
         ema_list = get_ema(closes)
 
-        # PAPER TRADING - Har coin pe alag
         balance = 1000.0
         wins = 0; losses = 0; open_trade = None
         i = 6
@@ -77,14 +99,33 @@ def check_coin(symbol, display):
         paper = f"Paper: Bal {balance:.0f} | W {wins} L {losses} | Open: {open_trade if open_trade else 'Nahi'}"
         return {"text": main + "\n" + paper, "is_entry": is_entry, "display": display}
     except Exception as e:
+        print(f"Error in check_coin {display}: {e}")
         return {"text": f"Error {display}: {e}", "is_entry": False, "display": display}
 
 try:
-    tickers = requests.get("https://api.binance.com/api/v3/ticker/24hr", timeout=15).json()
+    tickers = get_json("https://api.binance.com/api/v3/ticker/24hr")
     banned = ["USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "DAIUSDT", "EURUSDT", "WBTCUSDT", "PAXGUSDT", "BTCUSDT"]
-    usdt_pairs = [t for t in tickers if t["symbol"].endswith("USDT") and t["symbol"] not in banned]
-    usdt_pairs = sorted(usdt_pairs, key=lambda x: float(x["quoteVolume"]), reverse=True)
-    top5 = [t["symbol"] for t in usdt_pairs[:5]]
+
+    # FIX 2: Yahi thi asli galti - tickers dict ho to loop mat chalao
+    top5 = ["ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT"]
+    if isinstance(tickers, list):
+        try:
+            usdt_pairs = []
+            for t in tickers:
+                # FIX 3: t dict hai ya nahi, check karo, string ho to skip karo
+                if not isinstance(t, dict):
+                    continue
+                if "symbol" not in t or "quoteVolume" not in t:
+                    continue
+                if t["symbol"].endswith("USDT") and t["symbol"] not in banned:
+                    usdt_pairs.append(t)
+            usdt_pairs = sorted(usdt_pairs, key=lambda x: float(x.get("quoteVolume", 0)), reverse=True)
+            if len(usdt_pairs) >= 5:
+                top5 = [t["symbol"] for t in usdt_pairs[:5]]
+        except Exception as e:
+            print(f"Top5 calc error, default use kar raha hu: {e}")
+    else:
+        print(f"Binance ticker error, default Top5 use kar raha hu: {tickers}")
 
     results = []
     results.append(check_coin("BTCUSDT", "BTC"))
@@ -94,19 +135,18 @@ try:
         if res:
             results.append(res)
 
+    results = [r for r in results if r is not None]
     entries = [r for r in results if r["is_entry"]]
-    # IST time nikalna - GitHub UTC me chalta hai, IST = UTC + 5:30
     now_utc = datetime.datetime.utcnow()
     now_ist = now_utc + datetime.timedelta(hours=5, minutes=30)
-    is_hourly = now_ist.minute < 5  # Har ghante ke pehle 5 minute me hourly update
+    # GitHub late chalta hai isliye 10 minute tak hourly maan liya
+    is_hourly = now_ist.minute < 10
 
     if entries:
-        # Entry bani to sirf Entry wala message bhejo
         msg = "🚨 ENTRY BANI!\n\n" + "\n\n".join([r["text"] for r in entries])
         print(msg)
         send(msg)
     elif is_hourly:
-        # 1 ghante me koi entry nahi to 1 baar update bhejo
         msg = f"🕐 1 GHANTE KA UPDATE - {now_ist.strftime('%I:%M %p')} IST\nKoi Entry Nahi Bani\n\n" + "\n\n".join([r["text"] for r in results])
         print(msg)
         send(msg)
