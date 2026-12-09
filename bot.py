@@ -2,28 +2,24 @@ import requests, os, datetime
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
+print("DEBUG TOKEN len:", len(TOKEN) if TOKEN else 0)
+print("DEBUG CHAT len:", len(CHAT_ID) if CHAT_ID else 0)
 
 def send(msg):
     try:
         url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
         r = requests.post(url, data={"chat_id": CHAT_ID, "text": msg}, timeout=15)
-        print("Telegram Sent - Status:", r.status_code)
+        print("Telegram Sent - Status:", r.status_code, "Body:", r.text[:200])
     except Exception as e:
         print("Telegram Error:", e)
 
 def get_json(path):
-    # CHECK 1: Vision pehle, ye USA se block nahi hota. Agar ye fail hua to hi dusra try hoga.
     bases = ["https://data-api.binance.vision", "https://api.binance.us", "https://api.binance.com"]
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
     for base in bases:
         try:
             resp = requests.get(base + path, headers=headers, timeout=15)
-            # CHECK 2: Agar HTML aaya to JSON mat samjho, agla endpoint try karo
-            if "application/json" not in resp.headers.get("Content-Type", "") and "{" not in resp.text[:10] and "[" not in resp.text[:10]:
-                print(f"Skip {base}, HTML mila: {resp.text[:100]}")
-                continue
             data = resp.json()
-            # CHECK 3: Agar data dict hai aur usme code hai, matlab error hai, agla try karo, return mat karo
             if isinstance(data, dict) and "code" in data:
                 print(f"Error from {base}: {data}")
                 continue
@@ -45,16 +41,11 @@ def get_ema(closes):
 def check_coin(symbol, display):
     try:
         r = get_json(f"/api/v3/klines?symbol={symbol}&interval=5m&limit=50")
-        if r is None:
-            print(f"No data {display}: Sab endpoint fail")
-            return None
         if not isinstance(r, list) or len(r) < 10:
-            print(f"No data {display}: {r}")
             return None
         closes = [float(x[4]) for x in r]
         price = closes[-1]
         ema_list = get_ema(closes)
-
         balance = 1000.0
         wins = 0; losses = 0; open_trade = None
         i = 6
@@ -83,13 +74,11 @@ def check_coin(symbol, display):
                 i += 2
             else:
                 i += 1
-
         sig_o = float(r[-3][1]); sig_c = float(r[-3][4]); sig_h = float(r[-3][2]); sig_l = float(r[-3][3])
         sig_ema = ema_list[-3]
         trig_h = float(r[-2][2]); trig_l = float(r[-2][3])
         risk = abs(sig_h - sig_l)
         is_entry = False
-
         if sig_c < sig_ema and sig_c > sig_o and trig_h > sig_h:
             main = f"🟢 LONG {display} @ {price:.2f}\nEntry {sig_h:.2f} | SL {sig_l:.2f} | TP {sig_h + risk:.2f}"
             is_entry = True
@@ -98,11 +87,9 @@ def check_coin(symbol, display):
             is_entry = True
         else:
             main = f"⏳ NO ENTRY {display} @ {price:.2f} | EMA {sig_ema:.2f}"
-
         paper = f"Paper: Bal {balance:.0f} | W {wins} L {losses} | Open: {open_trade if open_trade else 'Nahi'}"
         return {"text": main + "\n" + paper, "is_entry": is_entry, "display": display}
     except Exception as e:
-        print(f"Error in check_coin {display}: {e}")
         return {"text": f"Error {display}: {e}", "is_entry": False, "display": display}
 
 try:
@@ -110,23 +97,13 @@ try:
     banned = ["USDCUSDT", "FDUSDUSDT", "TUSDUSDT", "USDPUSDT", "DAIUSDT", "EURUSDT", "WBTCUSDT", "PAXGUSDT", "BTCUSDT"]
     top5 = ["ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "DOGEUSDT"]
     if isinstance(tickers, list):
-        try:
-            usdt_pairs = []
-            for t in tickers:
-                if not isinstance(t, dict):
-                    continue
-                if "symbol" not in t or "quoteVolume" not in t:
-                    continue
-                if t["symbol"].endswith("USDT") and t["symbol"] not in banned:
-                    usdt_pairs.append(t)
-            usdt_pairs = sorted(usdt_pairs, key=lambda x: float(x.get("quoteVolume", 0)), reverse=True)
-            if len(usdt_pairs) >= 5:
-                top5 = [t["symbol"] for t in usdt_pairs[:5]]
-        except Exception as e:
-            print(f"Top5 calc error, default use kar raha hu: {e}")
-    else:
-        print(f"Ticker fail, default Top5 use kar raha hu: {tickers}")
-
+        usdt_pairs = []
+        for t in tickers:
+            if isinstance(t, dict) and "symbol" in t and "quoteVolume" in t and t["symbol"].endswith("USDT") and t["symbol"] not in banned:
+                usdt_pairs.append(t)
+        usdt_pairs = sorted(usdt_pairs, key=lambda x: float(x.get("quoteVolume", 0)), reverse=True)
+        if len(usdt_pairs) >= 5:
+            top5 = [t["symbol"] for t in usdt_pairs[:5]]
     results = []
     results.append(check_coin("BTCUSDT", "BTC"))
     results.append(check_coin("PAXGUSDT", "GOLD (PAXG)"))
@@ -134,13 +111,11 @@ try:
         res = check_coin(c, c.replace("USDT", ""))
         if res:
             results.append(res)
-
     results = [r for r in results if r is not None]
     entries = [r for r in results if r["is_entry"]]
     now_utc = datetime.datetime.utcnow()
     now_ist = now_utc + datetime.timedelta(hours=5, minutes=30)
     is_hourly = now_ist.minute < 10
-
     if entries:
         msg = "🚨 ENTRY BANI!\n\n" + "\n\n".join([r["text"] for r in entries])
         print(msg)
@@ -150,10 +125,9 @@ try:
         print(msg)
         send(msg)
     else:
-        print("No Entry - Telegram nahi bheja, 1 ghante wale update ka wait kar raha hu.")
+        print("No Entry - Telegram nahi bheja")
         for r in results:
             print(r["text"])
-
 except Exception as e:
     print("Error:", e)
     send(f"Bot Error: {e}")
