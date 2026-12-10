@@ -80,27 +80,6 @@ def free_fund(st):
     for v in st["open"].values():
         used+=v.get("fund",0)
     return TOTAL-used
-def news_today():
-    now=datetime.datetime.utcnow()
-    ist=now+datetime.timedelta(hours=5,minutes=30)
-    wd=ist.weekday()
-    day=ist.strftime("%Y-%m-%d")
-    ev=[]
-    if wd==0:
-        ev.append("Aaj koi badi News nahi - Normal Day")
-    if wd==1:
-        ev.append("6:00 PM - US CPI - Market tez bhagega")
-    if wd==2:
-        ev.append("11:30 PM - US Fed - Bada move aayega")
-    if wd==3:
-        ev.append("6:00 PM - US Job Data - Gold pe asar")
-    if wd==4:
-        ev.append("6:00 PM - US NFP - Sabse badi News")
-    if wd==5:
-        ev.append("Weekend - Crypto slow hai")
-    if wd==6:
-        ev.append("Sunday - Market slow hai")
-    return day,ev
 def news_now():
     now=datetime.datetime.utcnow()
     ist=now+datetime.timedelta(hours=5,minutes=30)
@@ -192,7 +171,6 @@ def human(sym,disp,st):
             tW,pW,csW=trend(rW)
         else:
             tW="SIDE"
-            pW=0
         tD,pD,csD=trend(rD)
         t4,p4,cs4=trend(r4)
         t1,p1,cs1=trend(r1)
@@ -210,33 +188,8 @@ def human(sym,disp,st):
         s1,r1v=sr_calc(r1,p1)
         ns,ntxt=news_now()
         msgs=[]
-        key=disp+"_sr"
-        near_s=abs(p5-s1)/p5<0.003
-        near_r=abs(p5-r1v)/p5<0.003
-        sr_msg=""
-        if near_s:
-            sr_msg="Support "+N(s1)
-        if near_r:
-            sr_msg="Resistance "+N(r1v)
-        if sr_msg and st["sr"].get(key)!=sr_msg:
-            st["sr"][key]=sr_msg
-            save(st)
-            m="SR ALERT "+disp+"\n"
-            m+="Price "+N(p5)+" "+sr_msg+" pe aaya\n"
-            if near_s:
-                m+="Support pe hai, yahan se Upar ja sakta hai\n"
-                m+="Bounce aaya to LONG"
-            else:
-                m+="Resistance pe hai, yahan se Neeche ja sakta hai\n"
-                m+="Reject hua to SHORT"
-            msgs.append(m)
-        if pname!="NO PATTERN" and st["pat"].get(disp)!=pname:
-            st["pat"][disp]=pname
-            save(st)
-            m="PATTERN ALERT "+disp+" "+pname+"\n"
-            m+="Price "+N(p5)+"\n"
-            m+="Pattern "+pside+" ko support karta hai"
-            msgs.append(m)
+        # ANALYSIS SIRF ANDAR - SR / PATTERN KA MSG BAND HAI
+        # OPEN TRADE - TRAIL SIRF MSG DEGA
         if disp in st["open"]:
             t=st["open"][disp]
             side=t["side"]
@@ -316,8 +269,6 @@ def human(sym,disp,st):
             return None
         if disp in st["cool"]:
             if datetime.datetime.utcnow().timestamp()-st["cool"][disp]<1800:
-                if msgs:
-                    return "\n\n".join(msgs)
                 return None
         side=None
         if c5>o5 and c5>e5 and l5<=e5:
@@ -327,12 +278,8 @@ def human(sym,disp,st):
         if side is None and cside!="NONE":
             side=cside
         if side is None:
-            if msgs:
-                return "\n\n".join(msgs)
             return None
         if pside!="NONE" and pside!=side:
-            if msgs:
-                return "\n\n".join(msgs)
             return None
         sc=0
         rs=[]
@@ -373,8 +320,6 @@ def human(sym,disp,st):
             sc+=25
             rs.append("5 EMA Pullback +25")
         else:
-            if msgs:
-                return "\n\n".join(msgs)
             return None
         sr_txt="Door hai"
         if side=="LONG" and abs(p5-s1)/p5<0.01:
@@ -399,14 +344,12 @@ def human(sym,disp,st):
             else:
                 sc-=15
                 rs.append("News Risk -15")
+        if sc>100:
+            sc=100
         if sc<70:
-            if msgs:
-                return "\n\n".join(msgs)
             return None
         free=free_fund(st)
         if free<500:
-            if msgs:
-                return "\n\n".join(msgs)
             return None
         en=p5
         sl=l5 if side=="LONG" else h5
@@ -457,113 +400,7 @@ def human(sym,disp,st):
         msgs.append(m)
         return "\n\n".join(msgs)
     except Exception as e:
-        print("Err:",e)
-        return None
-def hourly_report(st,mode):
-    m=""
-    if mode=="1D":
-        m="1D + NEWS ANALYSIS - Din me 1 baar\n"
-        day,ev=news_today()
-        for e in ev:
-            m+=e+"\n"
-        m+="\n"
-    if mode=="4H":
-        m="4H ANALYSIS - Har 4 Ghante\n"
-    for s,d in CO:
-        try:
-            rW,rD,r4,r1,r5=get_all(s)
-            if not isinstance(r1,list):
-                continue
-            if isinstance(rW,list) and len(rW)>=30:
-                tW,_,_=trend(rW)
-            else:
-                tW="SIDE"
-            tD,_,_=trend(rD)
-            t4,_,_=trend(r4)
-            t1,p1,_=trend(r1)
-            cs5=[float(x[4]) for x in r5] if isinstance(r5,list) else [0]
-            p5=cs5[-1]
-            s1,r1v=sr_calc(r1,p1)
-            if isinstance(r5,list):
-                cname,_,_=candle(r5)
-            else:
-                cname="NORMAL"
-            m+=d+" Price "+N(p5)+" Trend W "+tW+" D "+tD+" 4H "+t4+" 1H "+t1+"\n"
-            m+="SR Support "+N(s1)+" Resistance "+N(r1v)+" Candle "+cname+"\n"
-            if abs(p5-s1)/p5<0.01:
-                m+="-> Support ke paas hai, Bounce aa sakta hai\n"
-            if abs(p5-r1v)/p5<0.01:
-                m+="-> Resistance ke paas hai, Reject aa sakta hai\n"
-            m+="\n"
-        except Exception:
-            continue
-    free=free_fund(st)
-    m+="Fund Used "+N(TOTAL-free)+" Free "+N(free)+" / 7000\n"
-    m+="Open Trade "+str(len(st["open"]))
-    return m
-def daily_report(st):
-    if not st["done"]:
-        return "DAILY REPORT - PAPER TRADE\nAaj koi Trade Close nahi hua\nWinrate abhi 0% - Setup hi nahi bana"
-    wins=0
-    loss=0
-    tp=0.0
-    m="DAILY REPORT - PAPER TRADE\nAaj ke sab Trade ka Hisab:\n\n"
-    for x in st["done"]:
-        tp+=x["p"]
-        if x["p"]>0:
-            wins+=1
-            m+=x["c"]+" "+x["s"]+" CHALI En "+N(x["en"])+" Ex "+N(x["ex"])+" P&L +"+N(x["p"])+"\n"
-        else:
-            loss+=1
-            m+=x["c"]+" "+x["s"]+" FAIL En "+N(x["en"])+" Ex "+N(x["ex"])+" P&L "+N(x["p"])+"\n"
-            m+="Wajah: "+x.get("r","Reversal")+"\n"
-        m+="\n"
-    tot=wins+loss
-    wr=wins*100/tot if tot>0 else 0
-    m+="Total "+str(tot)+" Win "+str(wins)+" Loss "+str(loss)+"\n"
-    m+="Winrate "+N(wr)+"%\nNet P&L "+N(tp)+"\n"
-    if wr>=55 and tp>0:
-        m+="5 EMA Strategy PROFITABLE hai"
-    if wr<50:
-        m+="5 EMA Strategy me sudhar chahiye"
-    return m
-try:
-    nu=datetime.datetime.utcnow()
-    ist=nu+datetime.timedelta(hours=5,minutes=30)
-    hr=ist.hour
-    mi=ist.minute
-    st=load()
-    SENT=st.get("sent",{})
-    if hr==9 and mi<10 and st.get("news")!=ist.strftime("%Y-%m-%d"):
-        st["news"]=ist.strftime("%Y-%m-%d")
-        save(st)
-        m=hourly_report(st,"1D")
-        print(m)
-        sd(m)
-    elif hr in [1,5,9,13,17,21] and mi<10 and hr!=9:
-        m=hourly_report(st,"4H")
-        print(m)
-        sd(m)
-    msgs=[]
-    for s,d in CO:
-        m=human(s,d,st)
-        if m:
-            msgs.append(m)
-    if msgs:
-        msg="\n\n".join(msgs)
-        print(msg)
-        sd(msg)
-    elif hr==23 and mi<10:
-        msg=daily_report(st)
-        print(msg)
-        sd(msg)
-        st["done"]=[]
-        save(st)
-    else:
-        print("Human wait kar raha hai - Score 70 nahi bana")
-    save(st)
-except Exception as e:
-    print("Error:",e)
+        print("Error:",e)
     try:
         sd("Bot Error: "+str(e))
     except Exception:
