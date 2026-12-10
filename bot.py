@@ -4,9 +4,11 @@ CHAT=os.environ.get("TELEGRAM_CHAT_ID")
 FUND=7000.0
 LEV0=10
 CO=[("BTCUSDT","BTC"),("ETHUSDT","ETH"),("PAXGUSDT","GOLD")]
+def N(x):
+    return str(int(x))
 def sd(m):
     try:
-        u=f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+        u="https://api.telegram.org/bot"+TOKEN+"/sendMessage"
         requests.post(u,data={"chat_id":CHAT,"text":m},timeout=15)
     except Exception as e:
         print("TG Err:",e)
@@ -34,10 +36,14 @@ def em(cs,n=5):
 def cd(r):
     if len(r)<5:
         return ("N",0,"Normal")
-    o2=float(r[-3][1]); c2=float(r[-3][4])
-    o1=float(r[-2][1]); c1=float(r[-2][4])
-    h1=float(r[-2][2]); l1=float(r[-2][3])
-    o=float(r[-1][1]); c=float(r[-1][4])
+    o2=float(r[-3][1])
+    c2=float(r[-3][4])
+    o1=float(r[-2][1])
+    c1=float(r[-2][4])
+    h1=float(r[-2][2])
+    l1=float(r[-2][3])
+    o=float(r[-1][1])
+    c=float(r[-1][4])
     b1=abs(c1-o1)
     u1=h1-max(o1,c1)
     w1=min(o1,c1)-l1
@@ -78,31 +84,40 @@ def nw():
     ist=n+datetime.timedelta(hours=5,minutes=30)
     h=ist.hour
     if h in [20,21,22,23,0]:
-        return ("HIGH","NEWS: Fed time. Entry mat lo.")
+        return ("HIGH","NEWS Fed time. Entry mat lo.")
     if h in [12,13]:
-        return ("MED","NEWS: UK GDP time.")
-    return ("NORMAL","NEWS: Koi badi news nahi.")
+        return ("MED","NEWS UK GDP time.")
+    return ("NORMAL","NEWS Koi badi news nahi.")
 def pt(cs,hs,ls):
     if len(cs)<30:
         return ("NO",0,"No Pattern",None)
-    c=cs[-30:]; h=hs[-30:]; l=ls[-30:]
-    h1=max(h[-30:-15]); h2=max(h[-15:])
+    c=cs[-30:]
+    h=hs[-30:]
+    l=ls[-30:]
+    h1=max(h[-30:-15])
+    h2=max(h[-15:])
     lm=min(l[-25:-10])
-    l1=min(l[-30:-15]); l2=min(l[-15:])
+    l1=min(l[-30:-15])
+    l2=min(l[-15:])
     hm=max(h[-25:-10])
     if abs(h1-h2)/h1<0.003 and (min(h1,h2)-lm)/min(h1,h2)>0.01:
         return ("DT",85,"DOUBLE TOP SHORT","SHORT")
     if abs(l1-l2)/l1<0.003 and (hm-max(l1,l2))/max(l1,l2)>0.01:
         return ("DB",85,"DOUBLE BOTTOM LONG","LONG")
-    lh=max(h[-30:-20]); hh=max(h[-20:-10]); rh=max(h[-10:])
+    lh=max(h[-30:-20])
+    hh=max(h[-20:-10])
+    rh=max(h[-10:])
     nk=min([min(l[-30:-20]),min(l[-20:-10]),min(l[-10:])])
     if hh>lh and hh>rh and abs(lh-rh)/hh<0.01 and (hh-nk)/hh>0.015:
         return ("HS",90,"HEAD SHOULDER SHORT","SHORT")
-    ll=min(l[-30:-20]); hl=min(l[-20:-10]); rl=min(l[-10:])
+    ll=min(l[-30:-20])
+    hl=min(l[-20:-10])
+    rl=min(l[-10:])
     nk2=max([max(h[-30:-20]),max(h[-20:-10]),max(h[-10:])])
     if hl<ll and hl<rl and abs(ll-rl)/abs(hl)<0.01 and (nk2-hl)/abs(hl)>0.015:
         return ("IHS",90,"INV HEAD LONG","LONG")
-    lt=l[-15:]; ht=h[-15:]
+    lt=l[-15:]
+    ht=h[-15:]
     if min(lt[:5])<min(lt[-5:]) and abs(max(ht)-max(ht[:5]))/max(ht)<0.003:
         return ("AT",80,"ASC TRI LONG","LONG")
     if max(ht[:5])>max(ht[-5:]) and abs(min(lt)-min(lt[:5]))/min(lt)<0.003:
@@ -120,7 +135,7 @@ def bg(sym):
     try:
         out={}
         for tf,k in [("1w","W"),("1d","D"),("4h","4H"),("1h","1H")]:
-            r=gj(f"/api/v3/klines?symbol={sym}&interval={tf}&limit=100")
+            r=gj("/api/v3/klines?symbol="+sym+"&interval="+tf+"&limit=100")
             if not isinstance(r,list) or len(r)<30:
                 continue
             cs=[float(x[4]) for x in r]
@@ -154,25 +169,36 @@ def bg(sym):
         return None
 class TR:
     def __init__(self,tot):
-        self.tot=tot; self.bal=tot; self.used=0.0
-        self.op={}; self.td=[]; self.pnl=0.0
-        self.w=0; self.l=0
+        self.tot=tot
+        self.bal=tot
+        self.used=0.0
+        self.op={}
+        self.td=[]
+        self.pnl=0.0
+        self.w=0
+        self.l=0
     def av(self):
         return self.tot-self.used
     def lv(self,sc,st,ns):
-        lv=LEV0; rs=[]
+        lv=LEV0
+        rs=[]
         if sc>=90:
-            lv=20; rs.append("Strong 20x")
+            lv=20
+            rs.append("Strong 20x")
         elif sc>=80:
-            lv=15; rs.append("Strong 15x")
+            lv=15
+            rs.append("Strong 15x")
         elif sc>=70:
-            lv=12; rs.append("Pattern 12x")
+            lv=12
+            rs.append("Pattern 12x")
         else:
             rs.append("Normal 10x")
         if st:
-            lv=min(lv+5,25); rs.append("+5x Trend")
+            lv=min(lv+5,25)
+            rs.append("+5x Trend")
         if ns=="HIGH":
-            lv=5; rs.append("News 5x")
+            lv=5
+            rs.append("News 5x")
         return lv," | ".join(rs)
     def ot(self,coin,side,en,sl,tp1,tp2,qty,fu,lv,lr,pa,sr,nw2,big,pat):
         if coin in self.op:
@@ -181,42 +207,66 @@ class TR:
         t={"coin":coin,"side":side,"en":en,"sl":sl,"tp1":tp1,"tp2":tp2,"qty":qty,"fu":fu,"lv":lv,"pa":pa,"sr":sr,"nw":nw2,"tr":False}
         self.op[coin]=t
         m="TRADE OPEN "+coin+" "+side+" "+str(lv)+"x\n"
-        m+="En "+f"{en:.2f}"+" SL "+f"{sl:.2f}"+" TP1 "+f"{tp1:.2f}"+" TP2 "+f"{tp2:.2f}"+"\n"
-        m+="Fund "+f"{fu:.0f}"+" Bacha "+f"{self.av():.0f}"+" Qty "+f"{qty:.4f}"+"\n"
+        m+="En "+N(en)+" SL "+N(sl)+" TP1 "+N(tp1)+" TP2 "+N(tp2)+"\n"
+        m+="Fund "+N(fu)+" Bacha "+N(self.av())+" Qty "+N(qty)+"\n"
         m+="Lev: "+lr+"\n"
         m+="Candle: "+pa+"\n"
         m+="Pattern: "+pat+"\n"
-        m+="SR "+f"{sr:.2f}"+"\n"+big+"\n"+nw2
+        m+="SR "+N(sr)+"\n"+big+"\n"+nw2
         return m
     def ck(self,coin,price):
         if coin not in self.op:
             return None
-        t=self.op[coin]; side=t["side"]
+        t=self.op[coin]
+        side=t["side"]
         if side=="LONG":
             if price<=t["sl"]:
                 pnl=-(self.tot*0.01)*(t["lv"]/10)
                 r="SR toot gaya ya News ulta."
                 cm=self.cl(t,pnl,"LOSS",r)
-                return "FAIL LONG "+coin+"\nLoss "+f"{pnl:.0f}"+"\n"+r+"\n"+cm
+                return "FAIL LONG "+coin+"\nLoss "+N(pnl)+"\n"+r+"\n"+cm
             if price>=t["tp1"] and not t["tr"]:
-                t["sl"]=t["en"]; t["tr"]=True
+                t["sl"]=t["en"]
+                t["tr"]=True
                 pp=(self.tot*0.01)*(t["lv"]/10)
-                return "TP1 HIT "+coin+" LONG SL Trail\nProfit +"+f"{pp:.0f}"+"\nSL Entry pe. Risk Free."
+                return "TP1 HIT "+coin+" LONG SL Trail\nProfit +"+N(pp)+"\nSL Entry pe. Risk Free."
             if price>=t["tp2"]:
                 pnl=(self.tot*0.01)*2*(t["lv"]/10)
                 cm=self.cl(t,pnl,"WIN","TP2 hit")
-                return "WIN LONG "+coin+"\nProfit +"+f"{pnl:.0f}"+"\n"+cm
+                return "WIN LONG "+coin+"\nProfit +"+N(pnl)+"\n"+cm
         else:
             if price>=t["sl"]:
                 pnl=-(self.tot*0.01)*(t["lv"]/10)
                 r="SR toot gaya ya News ulta."
                 cm=self.cl(t,pnl,"LOSS",r)
-                return "FAIL SHORT "+coin+"\nLoss "+f"{pnl:.0f}"+"\n"+r+"\n"+cm
+                return "FAIL SHORT "+coin+"\nLoss "+N(pnl)+"\n"+r+"\n"+cm
             if price<=t["tp1"] and not t["tr"]:
-                t["sl"]=t["en"]; t["tr"]=True
+                t["sl"]=t["en"]
+                t["tr"]=True
                 pp=(self.tot*0.01)*(t["lv"]/10)
-                return "TP1 HIT "+coin+" SHORT SL Trail\nProfit +"+f"{pp:.0f}"+"\nSL Entry pe. Risk Free."
+                return "TP1 HIT "+coin+" SHORT SL Trail\nProfit +"+N(pp)+"\nSL Entry pe. Risk Free."
             if price<=t["tp2"]:
                 pnl=(self.tot*0.01)*2*(t["lv"]/10)
                 cm=self.cl(t,pnl,"WIN","TP2 hit")
-                return "WIN SHORT "+coin+"\nProfit +"+f"{pnl
+                return "WIN SHORT "+coin+"\nProfit +"+N(pnl)+"\n"+cm
+        return None
+    def cl(self,t,pnl,res,reason):
+        self.used-=t["fu"]
+        self.bal+=pnl
+        self.pnl+=pnl
+        if res=="WIN":
+            self.w+=1
+        else:
+            self.l+=1
+        self.td.append({"coin":t["coin"],"side":t["side"],"pnl":pnl,"res":res,"reason":reason,"lv":t["lv"]})
+        del self.op[t["coin"]]
+        return "Bal "+N(self.bal)+" P&L "+N(self.pnl)+" W "+str(self.w)+" L "+str(self.l)
+    def dy(self):
+        if not self.td:
+            return "DAILY REPORT - Aaj koi trade band nahi."
+        tot=len(self.td)
+        wins=[x for x in self.td if x["res"]=="WIN"]
+        losses=[x for x in self.td if x["res"]=="LOSS"]
+        m="DAILY REPORT\n"
+        m+="Tot "+str(tot)+" W "+str(len(wins))+" L "+str(len(losses))+"\n"
+        m+="Profit +"+N(sum([x['pnl'] for x in wins]))+" Loss "+N(sum([x['pnl'] for x in losses]))+"\n
