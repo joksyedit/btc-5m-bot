@@ -155,7 +155,6 @@ def bg(sym):
     try:
         out={}
         for tf,k in [("1w","W"),("1d","D"),("4h","4H"),("1h","1H")]:
-            r=gj("/api/v3/klines?symbol=")
             r=gj("/api/v3/klines?symbol="+sym+"&interval="+tf+"&limit=100")
             if not isinstance(r,list) or len(r)<30:
                 continue
@@ -262,7 +261,7 @@ class TR:
         side=t["side"]
         if side=="LONG":
             if price<=t["sl"]:
-                pnl=-(self.tot*0.01)*(t["lv"]/10)
+                pnl=-self.tot*0.01*t["lv"]/10
                 r="SR toot gaya ya News ulta."
                 cm=self.cl(t,pnl,"LOSS",r)
                 m="FAIL LONG "+coin+"\n"
@@ -272,20 +271,20 @@ class TR:
             if price>=t["tp1"] and not t["tr"]:
                 t["sl"]=t["en"]
                 t["tr"]=True
-                pp=(self.tot*0.01)*(t["lv"]/10)
+                pp=self.tot*0.01*t["lv"]/10
                 m="TP1 HIT "+coin+" LONG\n"
                 m+="Profit +"+N(pp)+"\n"
                 m+="SL Entry pe. Risk Free."
                 return m
             if price>=t["tp2"]:
-                pnl=(self.tot*0.01)*2*(t["lv"]/10)
+                pnl=self.tot*0.01*2*t["lv"]/10
                 cm=self.cl(t,pnl,"WIN","TP2 hit")
                 m="WIN LONG "+coin+"\n"
                 m+="Profit +"+N(pnl)+"\n"+cm
                 return m
         else:
             if price>=t["sl"]:
-                pnl=-(self.tot*0.01)*(t["lv"]/10)
+                pnl=-self.tot*0.01*t["lv"]/10
                 r="SR toot gaya ya News ulta."
                 cm=self.cl(t,pnl,"LOSS",r)
                 m="FAIL SHORT "+coin+"\n"
@@ -295,4 +294,309 @@ class TR:
             if price<=t["tp1"] and not t["tr"]:
                 t["sl"]=t["en"]
                 t["tr"]=True
-                pp=(self.tot*0.01)*(t["lv"]/
+                pp=self.tot*0.01*t["lv"]/10
+                m="TP1 HIT "+coin+" SHORT\n"
+                m+="Profit +"+N(pp)+"\n"
+                m+="SL Entry pe. Risk Free."
+                return m
+            if price<=t["tp2"]:
+                pnl=self.tot*0.01*2*t["lv"]/10
+                cm=self.cl(t,pnl,"WIN","TP2 hit")
+                m="WIN SHORT "+coin+"\n"
+                m+="Profit +"+N(pnl)+"\n"+cm
+                return m
+        return None
+    def cl(self,t,pnl,res,reason):
+        self.used-=t["fu"]
+        self.bal+=pnl
+        self.pnl+=pnl
+        if res=="WIN":
+            self.w+=1
+        else:
+            self.l+=1
+        self.td.append({"coin":t["coin"],"side":t["side"]})
+        self.td[-1]["pnl"]=pnl
+        self.td[-1]["res"]=res
+        self.td[-1]["reason"]=reason
+        self.td[-1]["lv"]=t["lv"]
+        del self.op[t["coin"]]
+        m="Bal "+N(self.bal)
+        m+=" P&L "+N(self.pnl)
+        m+=" W "+str(self.w)
+        m+=" L "+str(self.l)
+        return m
+    def dy(self):
+        if not self.td:
+            return "DAILY REPORT - Aaj koi trade band nahi."
+        tot=len(self.td)
+        wins=[x for x in self.td if x["res"]=="WIN"]
+        losses=[x for x in self.td if x["res"]=="LOSS"]
+        m="DAILY REPORT\n"
+        m+="Tot "+str(tot)
+        m+=" W "+str(len(wins))
+        m+=" L "+str(len(losses))+"\n"
+        m+="Profit +"+N(sum([x['pnl'] for x in wins]))
+        m+=" Loss "+N(sum([x['pnl'] for x in losses]))+"\n"
+        m+="Net "+N(self.pnl)+" Bal "+N(self.bal)+"\n"
+        for x in wins:
+            m+="WIN "+x["coin"]+" "+x["side"]
+            m+=" +"+N(x['pnl'])+"\n"
+        for x in losses:
+            m+="LOSS "+x["coin"]+" "+x["side"]
+            m+=" "+N(x['pnl'])+" "+x["reason"]+"\n"
+        return m
+def pa(sym,disp):
+    try:
+        big=bg(sym)
+        if not big:
+            return None
+        ms=[]
+        for k,lab in [("W","WEEKLY"),("D","DAILY"),("4H","4H"),("1H","1H")]:
+            if k not in big:
+                continue
+            inf=big[k]
+            if inf["ps"]>=75:
+                m="PATTERN ALERT "+disp+" "+lab+"\n"
+                m+="Pattern: "+inf["ptx"]+"\n"
+                m+="Trend: "+inf["tr"]
+                m+=" Price "+N(inf["p"])+"\n"
+                m+="Candle: "+inf["ctx"]
+                ms.append(m)
+        if ms:
+            return "\n\n".join(ms)
+        return None
+    except Exception:
+        return None
+def c5(sym,disp,tr):
+    try:
+        big=bg(sym)
+        if not big:
+            return None
+        r5=gj("/api/v3/klines?symbol="+sym+"&interval=5m&limit=100")
+        if not isinstance(r5,list) or len(r5)<20:
+            return None
+        cs=[float(x[4]) for x in r5]
+        hs=[float(x[2]) for x in r5]
+        ls=[float(x[3]) for x in r5]
+        p5=cs[-1]
+        el=em(cs,5)
+        lo=float(r5[-2][1])
+        lc=float(r5[-2][4])
+        lh=float(r5[-2][2])
+        ll=float(r5[-2][3])
+        eat=el[-2]
+        ct,cs2,ctx=cd(r5)
+        a,ps,ptx,pside=pt(cs,hs,ls)
+        bp=""
+        bps=0
+        bside=None
+        for k in ["W","D","4H","1H"]:
+            if k in big and big[k]["ps"]>bps:
+                bps=big[k]["ps"]
+                bp=k+" "+big[k]["ptx"]
+                bside=big[k]["pside"]
+        fp=ptx
+        fps=ps
+        fside=pside
+        if bps>ps:
+            fp="BIG PAT "+bp
+            fps=bps
+            fside=bside
+        ns,nt=nw()
+        cm=tr.ck(disp,p5)
+        if cm:
+            return cm
+        bt="BIG: W "+big["tw"]
+        bt+=" D "+big["td"]
+        bt+=" 4H "+big["t4"]
+        bt+=" 1H "+big["t1"]
+        sc=0
+        rs=[]
+        il=False
+        ish=False
+        r5e=""
+        if lh<eat and lc>lo:
+            il=True
+            sc+=40
+            r5e="5m 5EMA LONG"
+            rs.append("5EMA +40")
+        elif ll>eat and lc<lo:
+            ish=True
+            sc+=40
+            r5e="5m 5EMA SHORT"
+            rs.append("5EMA +40")
+        else:
+            if abs(p5-eat)/p5<0.002:
+                sc+=15
+                rs.append("5EMA paas +15")
+        ds=abs(p5-big["s1"])/p5
+        dr=abs(p5-big["r1"])/p5
+        at=None
+        sr=None
+        if ds<0.005:
+            at="SUPPORT"
+            sr=big["s1"]
+            sc+=30
+            rs.append("Sup +30")
+        elif dr<0.005:
+            at="RESIST"
+            sr=big["r1"]
+            sc+=30
+            rs.append("Res +30")
+        elif ds<0.01 or dr<0.01:
+            sc+=10
+            rs.append("SR paas +10")
+        if cs2>=90:
+            sc+=20
+            rs.append("Candle +20")
+        elif cs2>=80:
+            sc+=20
+            rs.append("Candle +20")
+        elif cs2>=70:
+            sc+=15
+            rs.append("Candle +15")
+        elif cs2>=50:
+            sc+=5
+            rs.append("Halki +5")
+        if fps>=85:
+            sc+=35
+            rs.append("Pattern +35")
+        elif fps>=75:
+            sc+=25
+            rs.append("Pattern +25")
+        side="LONG" if il else "SHORT" if ish else None
+        if not side:
+            if ct in ["HM","BE","MS","PI"] or fside=="LONG":
+                side="LONG"
+            elif ct in ["SS","BE2","ES","DC"] or fside=="SHORT":
+                side="SHORT"
+            elif at=="SUPPORT" and lc>lo:
+                side="LONG"
+            elif at=="RESIST" and lc<lo:
+                side="SHORT"
+        if side=="LONG" and big["td"]=="UP":
+            if big["t4"]=="UP":
+                sc+=10
+                rs.append("Trend +10")
+        elif side=="SHORT" and big["td"]=="DOWN":
+            if big["t4"]=="DOWN":
+                sc+=10
+                rs.append("Trend +10")
+        if ns=="HIGH":
+            sc-=30
+            rs.append("News -30")
+        if sc<50:
+            return None
+        if not side:
+            return None
+        if sc>=50 and sc<70:
+            m="IMPORTANT ALERT "+disp+" Move aa sakta hai\n"
+            m+="Price "+N(p5)+" Side "+side
+            m+=" Score "+str(sc)+"\n"
+            m+=r5e+"\nPattern: "+fp+"\n"
+            m+="Candle: "+ctx+"\n"
+            m+=bt+"\nScore: "+", ".join(rs)+"\n"+nt
+            return m
+        en=lh if side=="LONG" else ll
+        sl=ll if side=="LONG" else lh
+        if not il and not ish:
+            en=p5
+            sl=ll if side=="LONG" else lh
+        risk=abs(en-sl) if en!=sl else p5*0.005
+        tp1=en+risk if side=="LONG" else en-risk
+        tp2=en+risk*2 if side=="LONG" else en-risk*2
+        st=(big["t1"]==big["t4"])
+        lv,lr=tr.lv(cs2,st,ns)
+        av=tr.av()
+        if av<=0:
+            return "Fund khatam "+N(av)
+        ra=FUND*0.01*lv/10
+        qty=ra/risk if risk else 0
+        fu=qty*en/lv
+        if fu>av*0.4 and len(tr.op)>0:
+            fu=av*0.4
+            qty=fu*lv/en if en else 0
+        if ns=="HIGH" and cs2<90:
+            m="Setup mila par News se roki "
+            m+=disp+" "+side+" Score "+str(sc)+"\n"+nt
+            return m
+        al="ENTRY CONFIRM Score "+str(sc)
+        al+=" "+disp+" "+side+"\n"
+        al+=r5e+"\nPattern: "+fp+"\n"
+        al+="Candle: "+ctx+"\n"
+        al+="Score: "+", ".join(rs)+"\n"
+        al+=bt+"\n"
+        tm=tr.ot(disp,side,en,sl,tp1,tp2,qty,fu,lv,lr,ctx,sr if sr else p5,nt,bt,fp)
+        return al+"\n"+tm
+    except Exception as e:
+        return None
+def fa(sym,disp,iv,lb,tr):
+    r=gj("/api/v3/klines?symbol="+sym+"&interval="+iv+"&limit=100")
+    if not isinstance(r,list) or len(r)<20:
+        return disp+" "+lb+" Data nahi"
+    cs=[float(x[4]) for x in r]
+    hs=[float(x[2]) for x in r]
+    ls=[float(x[3]) for x in r]
+    p=cs[-1]
+    e5=em(cs,5)[-1]
+    e20=em(cs,20)[-1]
+    sup=max([x for x in ls[-30:] if x<p],default=min(ls[-20:]))
+    res=min([x for x in hs[-30:] if x>p],default=max(hs[-20:]))
+    a,b,ctx=cd(r)
+    c,d,ptx,e=pt(cs,hs,ls)
+    _,nt=nw()
+    if p>e5 and e5>e20:
+        trd="UP"
+    elif p<e5 and e5<e20:
+        trd="DOWN"
+    else:
+        trd="SIDE"
+    o=tr.op.get(disp,{}).get("side","Koi nahi")
+    out="--- "+disp+" "+lb+" ---\n"
+    out+="Price "+N(p)+" Trend "+trd+"\n"
+    out+="5EMA "+N(e5)+" 20EMA "+N(e20)+"\n"
+    out+="Candle: "+ctx+"\n"
+    out+="Pattern: "+ptx+"\n"
+    out+="Sup "+N(sup)+" Res "+N(res)+"\n"
+    out+=nt+"\n"
+    out+="Open: "+o+" Bal "+N(tr.bal)
+    out+=" Bacha "+N(tr.av())+"\n"
+    return out
+try:
+    nu=datetime.datetime.utcnow()
+    ist=nu+datetime.timedelta(hours=5,minutes=30)
+    hr=ist.hour
+    mi=ist.minute
+    tr=TR(FUND)
+    msgs=[]
+    for s,d in CO:
+        pm=pa(s,d)
+        if pm:
+            msgs.append(pm)
+    for s,d in CO:
+        m=c5(s,d,tr)
+        if m:
+            msgs.append(m)
+    if msgs:
+        msg="\n\n".join(msgs)
+        print(msg)
+        sd(msg)
+    elif hr==23 and mi<10:
+        msg=tr.dy()
+        print(msg)
+        sd(msg)
+    elif mi<10:
+        msg="FULL ANALYSIS\n"
+        msg+="TEENO EK SAATH - 1H + 4H + 1D\n\n"
+        for s,d in CO:
+            msg+=fa(s,d,"1h","1 HOUR",tr)+"\n"
+            msg+=fa(s,d,"4h","4 HOUR",tr)+"\n"
+            msg+=fa(s,d,"1d","1 DAY",tr)+"\n"
+        print(msg)
+        sd(msg)
+    else:
+        print("Is run me koi Analysis nahi")
+        print("sirf 5m Entry + Pattern check")
+except Exception as e:
+    print("Error:",e)
+    sd("Bot Error: "+str(e))
