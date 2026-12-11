@@ -405,3 +405,61 @@ def human(sym,disp,st):
         sd("Bot Error: "+str(e))
     except Exception:
         pass
+        def daily_report(st):
+    if not st["done"]:
+        return "DAILY REPORT - PAPER TRADE\nAaj koi Trade Close nahi hua\nWinrate abhi 0% - Setup hi nahi bana"
+    wins=0
+    loss=0
+    tp=0.0
+    m="DAILY REPORT - PAPER TRADE\nAaj ke sab Trade ka Hisab:\n\n"
+    for x in st["done"]:
+        tp+=x["p"]
+        if x["p"]>0:
+            wins+=1
+            m+=x["c"]+" "+x["s"]+" CHALI En "+N(x["en"])+" Ex "+N(x["ex"])+" P&L +"+N(x["p"])+"\n"
+        else:
+            loss+=1
+            m+=x["c"]+" "+x["s"]+" FAIL En "+N(x["en"])+" Ex "+N(x["ex"])+" P&L "+N(x["p"])+"\n"
+            m+="Wajah: "+x.get("r","Reversal")+"\n"
+        m+="\n"
+    tot=wins+loss
+    wr=wins*100/tot if tot>0 else 0
+    m+="Total "+str(tot)+" Win "+str(wins)+" Loss "+str(loss)+"\n"
+    m+="Winrate "+N(wr)+"%\nNet P&L "+N(tp)+"\n"
+    if wr>=55 and tp>0:
+        m+="5 EMA Strategy PROFITABLE hai"
+    if wr<50:
+        m+="5 EMA Strategy me sudhar chahiye"
+    return m
+
+try:
+    nu=datetime.datetime.utcnow()
+    ist=nu+datetime.timedelta(hours=5,minutes=30)
+    hr=ist.hour
+    mi=ist.minute
+    st=load()
+    SENT=st.get("sent",{})
+    msgs=[]
+    for s,d in CO:
+        m=human(s,d,st)
+        if m:
+            msgs.append(m)
+    if msgs:
+        msg="\n\n".join(msgs)
+        print(msg)
+        sd(msg)
+    elif hr==23 and mi<10:
+        msg=daily_report(st)
+        print(msg)
+        sd(msg)
+        st["done"]=[]
+        save(st)
+    else:
+        print("Analysis ho raha hai, Msg nahi bheja - Score 70 nahi bana ya Trade khula nahi")
+    save(st)
+except Exception as e:
+    print("Error:",e)
+    try:
+        sd("Bot Error: "+str(e))
+    except Exception:
+        pass
