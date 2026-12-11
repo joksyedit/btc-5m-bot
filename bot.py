@@ -188,8 +188,6 @@ def human(sym,disp,st):
         s1,r1v=sr_calc(r1,p1)
         ns,ntxt=news_now()
         msgs=[]
-        # ANALYSIS SIRF ANDAR - SR / PATTERN KA MSG BAND HAI
-        # OPEN TRADE - TRAIL SIRF MSG DEGA
         if disp in st["open"]:
             t=st["open"][disp]
             side=t["side"]
@@ -401,7 +399,8 @@ def human(sym,disp,st):
         return "\n\n".join(msgs)
     except Exception as e:
         print("Error:",e)
-        def daily_report(st):
+        return None
+def daily_report(st):
     if not st["done"]:
         return "DAILY REPORT - PAPER TRADE\nAaj koi Trade Close nahi hua\nWinrate abhi 0% - Setup hi nahi bana"
     wins=0
@@ -427,7 +426,6 @@ def human(sym,disp,st):
     if wr<50:
         m+="5 EMA Strategy me sudhar chahiye"
     return m
-
 try:
     nu=datetime.datetime.utcnow()
     ist=nu+datetime.timedelta(hours=5,minutes=30)
