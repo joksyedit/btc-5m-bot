@@ -401,10 +401,6 @@ def human(sym,disp,st):
         return "\n\n".join(msgs)
     except Exception as e:
         print("Error:",e)
-    try:
-        sd("Bot Error: "+str(e))
-    except Exception:
-        pass
         def daily_report(st):
     if not st["done"]:
         return "DAILY REPORT - PAPER TRADE\nAaj koi Trade Close nahi hua\nWinrate abhi 0% - Setup hi nahi bana"
