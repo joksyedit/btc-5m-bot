@@ -80,20 +80,17 @@ def get_live_premium(strike, opt_type):
         print("NIFTY Premium Error:",e)
         return None, 0, 0
 def get_btc_option_premium(spot, side):
-    # side = CALL ya PUT, Deribit se LIVE Premium
+    # FIXED - Deribit se LIVE Premium - mark_price se, last_price se nahi
     try:
-        # Sabse nazdeek wali Expiry nikalenge - Deribit se
         r=requests.get("https://www.deribit.com/api/v2/public/get_instruments?currency=BTC&kind=option&expired=false",timeout=15)
         d=r.json()
         insts=d.get("result",[])
         if not insts:
             return None, 0, "", 0
-        # Spot ke sabse nazdeek Strike
         target_strike=int(round(spot/100)*100)
-        # Expiry - Aaj se 7 din ke andar wali sabse nazdeek expiry
         now_ms=datetime.datetime.utcnow().timestamp()*1000
         best=None
-        best_diff=999999999
+        best_diff=999999999999
         for ins in insts:
             if ins.get("strike")!=target_strike:
                 continue
@@ -102,28 +99,28 @@ def get_btc_option_premium(spot, side):
             exp=ins.get("expiration_timestamp",0)
             if exp<=now_ms:
                 continue
+            if exp-now_ms>7*24*60*60*1000:
+                continue
             diff=abs(exp-now_ms)
             if diff<best_diff:
                 best_diff=diff
                 best=ins
         if best is None:
-            # Agar exact strike nahi mila to nazdeek wala strike le lo
-            for ins in insts:
-                if ins.get("option_type")!=("call" if side=="CALL" else "put"):
-                    continue
-                exp=ins.get("expiration_timestamp",0)
-                if exp<=now_ms:
-                    continue
-                if abs(ins.get("strike",0)-target_strike)<500:
-                    best=ins
-                    break
-        if best is None:
+            print("BTC Option exact strike nahi mila, Option Trade nahi lega")
             return None, 0, "", 0
         name=best["instrument_name"]
         r2=requests.get("https://www.deribit.com/api/v2/public/ticker?instrument_name="+name,timeout=15)
         d2=r2.json()
         res=d2.get("result",{})
-        prem=float(res.get("last_price",0))
+        prem=float(res.get("mark_price",0))
+        if prem<=0:
+            bid=float(res.get("best_bid_price",0))
+            ask=float(res.get("best_ask_price",0))
+            if bid>0 and ask>0:
+                prem=(bid+ask)/2
+        if prem<10:
+            print("BTC Premium bahut kam hai "+str(prem)+", Option Trade nahi lega")
+            return None, 0, "", 0
         iv=float(res.get("implied_volatility",0))
         oi=int(res.get("open_interest",0))
         return prem, iv, name, oi
@@ -462,7 +459,6 @@ def human(sym,disp,st):
             en=t["en"]; sl=t["sl"]; best=t.get("best",en)
             is_opt=t.get("is_option",False)
             prem=t.get("prem",0)
-            # OPTION TRADE HAI TO PREMIUM PE TRAIL / SL
             if is_opt and disp=="BTC":
                 strike=t.get("strike",int(round(en/100)*100))
                 cur_prem_live, _, btc_name, _ = get_btc_option_premium(p5, "CALL" if side=="LONG" else "PUT")
@@ -470,17 +466,16 @@ def human(sym,disp,st):
                     cur_prem=cur_prem_live
                 else:
                     cur_prem=prem + (p5-en)*0.05 if side=="LONG" else prem + (en-p5)*0.05
-                if cur_prem<=t.get("sl_prem",prem-50):
+                if cur_prem<=t.get("sl_prem",prem*0.7):
                     pnl=(cur_prem-prem)*1
                     reason="BTC Option Premium SL kata"
                     del st["open"][disp]; st["cool"][disp]=datetime.datetime.utcnow().timestamp()
                     st["done"].append({"c":"BTC-OPT","s":side,"p":pnl,"r":reason,"en":en,"ex":p5}); save(st)
                     return "TRADE CLOSE BTC OPTION "+t.get("opt","")+"\nEntry Premium LIVE "+N(prem)+" Exit Premium LIVE "+N(cur_prem)+"\nBTC Exit "+N(p5)+"\nP&L "+N(pnl)+"\nReason: "+reason
-                if t.get("trail",0)==0 and cur_prem>=t.get("tp1_prem",prem+50):
+                if t.get("trail",0)==0 and cur_prem>=t.get("tp1_prem",prem*1.5):
                     t["trail"]=1; t["sl_prem"]=prem; st["open"][disp]=t; save(st)
                     return "TP1 HIT BTC OPTION "+t.get("opt","")+"\nPremium LIVE "+N(cur_prem)+"\nSL ab Entry Premium "+N(prem)+" pe. Ab Risk Free"
                 return None
-            # NORMAL TRADE
             if side=="LONG":
                 if p5>best:
                     t["best"]=p5; best=p5
@@ -492,7 +487,7 @@ def human(sym,disp,st):
                     t["sl"]=en; t["trail"]=1; st["open"][disp]=t; save(st)
                     msgs.append("TP1 HIT "+disp+" LONG\nSL Entry pe. Ab Risk Free")
                 if p5<=sl:
-                    pnl=(sl-en)*t.get("qty",0) if sl>en else (-70.0 if sl<en else 0.0)
+         pnl=(sl-en)*t.get("qty",0) if sl>en else (-70.0 if sl<en else 0.0)
                     reason="Reversal aaya, Trail SL kata" if sl>en else ("TP1 ke baad SL Entry pe kata, No Loss" if sl==en else "SL kata, Trend ulta hua")
                     del st["open"][disp]; st["cool"][disp]=datetime.datetime.utcnow().timestamp()
                     st["done"].append({"c":disp,"s":side,"p":pnl,"r":reason,"en":en,"ex":p5}); save(st)
@@ -616,7 +611,6 @@ def human(sym,disp,st):
                 fu=1000; qty=fu*lv/en
         if fu>free:
             fu=free; qty=fu*lv/en
-        # BTC 100% SURE = OPTION TRADE
         is_btc_option=False
         btc_opt=""; btc_strike=0; btc_prem=0; btc_sl_prem=0; btc_tp1_prem=0; btc_iv=0; btc_name=""
         if disp=="BTC" and sc>=95:
@@ -629,10 +623,8 @@ def human(sym,disp,st):
                 is_btc_option=False
             else:
                 btc_prem=prem_live_btc; btc_iv=iv_btc; btc_name=name_btc
-                btc_sl_prem=btc_prem - risk*0.05
-                if btc_sl_prem<5:
-                    btc_sl_prem=5
-                btc_tp1_prem=btc_prem + risk*0.05
+                btc_sl_prem=btc_prem*0.7
+                btc_tp1_prem=btc_prem*1.5
                 fu=btc_prem*1
                 if is_counter:
                     fu=fu/2
