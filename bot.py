@@ -81,6 +81,14 @@ def free_fund(st):
         used+=v.get("fund",0)
     return TOTAL-used
 def news_now():
+    try:
+        r=requests.get("https://cryptopanic.com/api/v1/posts/?auth_token=demo&public=true&currencies=BTC,ETH",timeout=10)
+        d=r.json()
+        if "results" in d and len(d["results"])>0:
+            t=d["results"][0]["title"][:80]
+            return "HIGH","News: "+t
+    except Exception:
+        pass
     now=datetime.datetime.utcnow()
     ist=now+datetime.timedelta(hours=5,minutes=30)
     h=ist.hour
@@ -90,7 +98,7 @@ def news_now():
         return "HIGH","Fed Time"
     if h in [12,13]:
         return "MED","UK News Time"
-    return "NORMAL","Koi News nahi"
+    return "NORMAL","Koi Badi News nahi"
 def trend(r):
     cs=[float(x[4]) for x in r]
     p=cs[-1]
@@ -190,10 +198,14 @@ def human(sym,disp,st):
         msgs=[]
         if disp in st["open"]:
             t=st["open"][disp]
-            side=t["side"]
+            side=t.get("side","LONG")
+            if "en" not in t or "sl" not in t:
+                del st["open"][disp]
+                save(st)
+                return None
             en=t["en"]
             sl=t["sl"]
-            best=t["best"]
+            best=t.get("best",en)
             if side=="LONG":
                 if p5>best:
                     t["best"]=p5
@@ -206,7 +218,7 @@ def human(sym,disp,st):
                     save(st)
                     m="TRAIL "+disp+" LONG\nSL upar "+N(sl)+"\nPrice "+N(p5)
                     msgs.append(m)
-                if t["trail"]==0 and p5>=t["tp1"]:
+                if t.get("trail",0)==0 and p5>=t.get("tp1",p5+1):
                     t["sl"]=en
                     t["trail"]=1
                     st["open"][disp]=t
@@ -214,7 +226,7 @@ def human(sym,disp,st):
                     msgs.append("TP1 HIT "+disp+" LONG\nSL Entry pe. Ab Risk Free")
                 if p5<=sl:
                     if sl>en:
-                        pnl=(sl-en)*t["qty"]
+                        pnl=(sl-en)*t.get("qty",0)
                         reason="Reversal aaya, Trail SL kata"
                     elif sl==en:
                         pnl=0.0
@@ -240,7 +252,7 @@ def human(sym,disp,st):
                     save(st)
                     m="TRAIL "+disp+" SHORT\nSL neeche "+N(sl)+"\nPrice "+N(p5)
                     msgs.append(m)
-                if t["trail"]==0 and p5<=t["tp1"]:
+                if t.get("trail",0)==0 and p5<=t.get("tp1",p5-1):
                     t["sl"]=en
                     t["trail"]=1
                     st["open"][disp]=t
@@ -248,7 +260,7 @@ def human(sym,disp,st):
                     msgs.append("TP1 HIT "+disp+" SHORT\nSL Entry pe. Ab Risk Free")
                 if p5>=sl:
                     if sl<en:
-                        pnl=(en-sl)*t["qty"]
+                        pnl=(en-sl)*t.get("qty",0)
                         reason="Reversal aaya, Trail SL kata"
                     elif sl==en:
                         pnl=0.0
@@ -442,7 +454,7 @@ try:
         msg="\n\n".join(msgs)
         print(msg)
         sd(msg)
-    elif hr==23 and mi<10:
+    elif hr==23 and mi<20:
         msg=daily_report(st)
         print(msg)
         sd(msg)
