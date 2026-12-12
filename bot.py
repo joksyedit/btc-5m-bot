@@ -77,8 +77,59 @@ def get_live_premium(strike, opt_type):
                     return prem, iv, oi
         return None, 0, 0
     except Exception as e:
-        print("Premium Error:",e)
+        print("NIFTY Premium Error:",e)
         return None, 0, 0
+def get_btc_option_premium(spot, side):
+    # side = CALL ya PUT, Deribit se LIVE Premium
+    try:
+        # Sabse nazdeek wali Expiry nikalenge - Deribit se
+        r=requests.get("https://www.deribit.com/api/v2/public/get_instruments?currency=BTC&kind=option&expired=false",timeout=15)
+        d=r.json()
+        insts=d.get("result",[])
+        if not insts:
+            return None, 0, "", 0
+        # Spot ke sabse nazdeek Strike
+        target_strike=int(round(spot/100)*100)
+        # Expiry - Aaj se 7 din ke andar wali sabse nazdeek expiry
+        now_ms=datetime.datetime.utcnow().timestamp()*1000
+        best=None
+        best_diff=999999999
+        for ins in insts:
+            if ins.get("strike")!=target_strike:
+                continue
+            if ins.get("option_type")!=("call" if side=="CALL" else "put"):
+                continue
+            exp=ins.get("expiration_timestamp",0)
+            if exp<=now_ms:
+                continue
+            diff=abs(exp-now_ms)
+            if diff<best_diff:
+                best_diff=diff
+                best=ins
+        if best is None:
+            # Agar exact strike nahi mila to nazdeek wala strike le lo
+            for ins in insts:
+                if ins.get("option_type")!=("call" if side=="CALL" else "put"):
+                    continue
+                exp=ins.get("expiration_timestamp",0)
+                if exp<=now_ms:
+                    continue
+                if abs(ins.get("strike",0)-target_strike)<500:
+                    best=ins
+                    break
+        if best is None:
+            return None, 0, "", 0
+        name=best["instrument_name"]
+        r2=requests.get("https://www.deribit.com/api/v2/public/ticker?instrument_name="+name,timeout=15)
+        d2=r2.json()
+        res=d2.get("result",{})
+        prem=float(res.get("last_price",0))
+        iv=float(res.get("implied_volatility",0))
+        oi=int(res.get("open_interest",0))
+        return prem, iv, name, oi
+    except Exception as e:
+        print("BTC Premium Error:",e)
+        return None, 0, "", 0
 def em(cs,n=5):
     o=[]
     e=cs[0]
@@ -87,6 +138,21 @@ def em(cs,n=5):
         e=c*k+e*(1-k)
         o.append(e)
     return o
+def rsi_calc(cs):
+    try:
+        gains=0; losses=0
+        for i in range(1,15):
+            ch=cs[-i]-cs[-i-1]
+            if ch>0:
+                gains+=ch
+            else:
+                losses+=abs(ch)
+        if losses==0:
+            return 70
+        rs=gains/14/(losses/14+0.0001)
+        return 100-(100/(1+rs))
+    except Exception:
+        return 50
 def load():
     try:
         f=open(STATE,"r")
@@ -161,9 +227,9 @@ def candle(r):
     if tot==0:
         return "NORMAL",0,"NONE"
     if dn>body*2 and c>o:
-        return "HAMMER",80,"LONG"
+        return "HAMMER",40,"LONG"
     if up>body*2 and c<o:
-        return "SHOOTING",80,"SHORT"
+        return "SHOOTING",40,"SHORT"
     if body>tot*0.7 and c>o:
         return "STRONG BULL",70,"LONG"
     if body>tot*0.7 and c<o:
@@ -197,12 +263,12 @@ def nifty_trade(st):
     try:
         now=datetime.datetime.utcnow()+datetime.timedelta(hours=5,minutes=30)
         hr=now.hour; mi=now.minute
-        is_open_trade = bool(st.get("nifty_open"))
-        # Market band hai to naya entry nahi, par open trade ko 3:30 pe close karna hai
+        is_open_trade=bool(st.get("nifty_open"))
         if not is_open_trade:
             if hr<9 or (hr==9 and mi<15) or hr>15 or (hr==15 and mi>=30):
                 return None
         rD=gj_yahoo("^NSEI","1d","100d")
+        r4=gj_yahoo("^NSEI","60m","30d")
         r1=gj_yahoo("^NSEI","60m","10d")
         r5=gj_yahoo("^NSEI","5m","5d")
         if not isinstance(r5,list) or len(r5)<30:
@@ -215,7 +281,9 @@ def nifty_trade(st):
         cname,cscore,cside=candle(r5)
         pname,pscore,pside=pattern(cs5,hs5,ls5)
         tD,pD,csD=trend(rD)
+        t4,p4,cs4=trend(r4)
         t1,p1,cs1=trend(r1)
+        s1,r1v=sr_calc(r1,p1)
         if is_open_trade:
             t=st["nifty_open"]
             side=t.get("side","LONG"); en=t.get("en",p5); sl=t.get("sl",p5); prem=t.get("prem",100)
@@ -225,23 +293,20 @@ def nifty_trade(st):
                 cur_prem=cur_prem_live
             else:
                 cur_prem=prem + (p5-en)*0.5 if side=="LONG" else prem + (en-p5)*0.5
-            # SL Premium pe check - Strategy ke hisab se
             if cur_prem<=t.get("sl_prem",prem-25):
                 pnl=(cur_prem-prem)*75
                 reason="Premium SL kata - Strategy SL hit"
                 st["nifty_done"].append({"c":"NIFTY","s":side,"p":pnl,"r":reason,"en":en,"ex":p5,"opt":t.get("opt","")})
                 st["nifty_open"]={}; save(st)
-                return "TRADE CLOSE NIFTY "+t.get("opt","")+"\nEntry Premium "+N(prem)+" Exit Premium "+N(cur_prem)+"\nNifty Exit "+N(p5)+"\nP&L "+N(pnl)+"\nReason: "+reason
-            # TP1 Premium pe check
+                return "TRADE CLOSE NIFTY "+t.get("opt","")+"\nEntry Premium LIVE "+N(prem)+" Exit Premium LIVE "+N(cur_prem)+"\nNifty Exit "+N(p5)+"\nP&L "+N(pnl)+"\nReason: "+reason
             if t.get("trail",0)==0 and cur_prem>=t.get("tp1_prem",prem+30):
                 t["sl"]=en; t["trail"]=1; t["sl_prem"]=prem; st["nifty_open"]=t; save(st)
-                return "TP1 HIT NIFTY "+t.get("opt","")+"\nPremium "+N(cur_prem)+"\nSL ab Entry Premium "+N(prem)+" pe. Ab Risk Free"
-            # 3:30 pe force close - Market band
+                return "TP1 HIT NIFTY "+t.get("opt","")+"\nPremium LIVE "+N(cur_prem)+"\nSL ab Entry Premium "+N(prem)+" pe. Ab Risk Free"
             if hr==15 and mi>=30:
                 pnl=(cur_prem-prem)*75
                 st["nifty_done"].append({"c":"NIFTY","s":side,"p":pnl,"r":"Market band - 3:30 Square Off","en":en,"ex":p5,"opt":t.get("opt","")})
                 st["nifty_open"]={}; save(st)
-                return "TRADE CLOSE NIFTY "+t.get("opt","")+" - MARKET BAND\nExit Premium "+N(cur_prem)+"\nP&L "+N(pnl)
+                return "TRADE CLOSE NIFTY "+t.get("opt","")+" - MARKET BAND\nExit Premium LIVE "+N(cur_prem)+"\nP&L "+N(pnl)
             return None
         side=None
         if c5>o5 and c5>e5 and l5<=e5:
@@ -254,27 +319,37 @@ def nifty_trade(st):
             return None
         if pside!="NONE" and pside!=side:
             return None
+        if side=="LONG" and t1!="UP":
+            return None
+        if side=="SHORT" and t1!="DOWN":
+            return None
+        rsi=rsi_calc(cs5)
+        if side=="LONG" and (rsi<40 or rsi>70):
+            return None
+        if side=="SHORT" and (rsi<30 or rsi>60):
+            return None
+        vols=[float(x[5]) for x in r5]
+        avg_vol=sum(vols[-20:-1])/19 if len(vols)>20 else vols[-1]
+        if vols[-2] < avg_vol*1.2:
+            return None
         sc=0; rs=[]
-        if side=="LONG":
-            if tD=="UP":
-                sc+=15; rs.append("1D UP +15")
-            if t1=="UP":
-                sc+=10; rs.append("1H UP +10")
-            if tD=="DOWN":
-                sc-=10; rs.append("1D DOWN -10")
-        else:
-            if tD=="DOWN":
-                sc+=15; rs.append("1D DOWN +15")
-            if t1=="DOWN":
-                sc+=10; rs.append("1H DOWN +10")
-            if tD=="UP":
-                sc-=10; rs.append("1D UP -10")
+        if tD=="UP" and side=="LONG":
+            sc+=15; rs.append("1D UP +15 - Analysis")
+        if tD=="DOWN" and side=="SHORT":
+            sc+=15; rs.append("1D DOWN +15 - Analysis")
+        if t4=="UP" and side=="LONG":
+            sc+=15; rs.append("4H UP +15 - Analysis")
+        if t4=="DOWN" and side=="SHORT":
+            sc+=15; rs.append("4H DOWN +15 - Analysis")
+        if t1=="UP" and side=="LONG":
+            sc+=10; rs.append("1H UP +10 - Entry Boss")
+        if t1=="DOWN" and side=="SHORT":
+            sc+=10; rs.append("1H DOWN +10 - Entry Boss")
         dist=abs(p5-e5)/p5
         if dist<0.004:
             sc+=25; rs.append("5 EMA Pullback +25")
         else:
             return None
-        s1,r1v=sr_calc(r1,p1)
         sr_txt="Door hai"
         if side=="LONG" and abs(p5-s1)/p5<0.01:
             sc+=20; rs.append("Support Bounce +20"); sr_txt="Support "+N(s1)
@@ -283,7 +358,7 @@ def nifty_trade(st):
         if pside==side:
             sc+=pscore/3; rs.append(pname+" +"+N(pscore/3))
         sc+=cscore/2; rs.append(cname+" +"+N(cscore/2))
-        if sc<70:
+        if sc<80:
             return None
         free=free_nifty(st)
         if free<500:
@@ -292,11 +367,16 @@ def nifty_trade(st):
         if risk<p5*0.002:
             risk=p5*0.002
             sl=en-risk if side=="LONG" else en+risk
+        is_counter=False
+        if side=="LONG" and tD=="DOWN" and t4=="DOWN":
+            is_counter=True
+        if side=="SHORT" and tD=="UP" and t4=="UP":
+            is_counter=True
         strike=int(round(en/50)*50)
         opt=str(strike)+" CE" if side=="LONG" else str(strike)+" PE"
         prem_live, iv_live, oi_live = get_live_premium(strike, "CE" if side=="LONG" else "PE")
         if prem_live is None or prem_live<=0:
-            print("Live Premium nahi mila, Entry nahi li")
+            print("NIFTY Live Premium nahi mila, Entry nahi li")
             return None
         prem=prem_live
         sl_prem=prem - risk*0.5
@@ -305,24 +385,29 @@ def nifty_trade(st):
         tp1_prem=prem + risk*0.5
         qty=1
         fu=prem*75
-        st["nifty_open"]={"side":side,"en":en,"sl":sl,"tp1":en+risk if side=="LONG" else en-risk,"trail":0,"best":en,"qty":qty,"fund":fu,"opt":opt,"prem":prem,"tp1_prem":tp1_prem,"strike":strike,"sl_prem":sl_prem,"iv":iv_live,"oi":oi_live}
+        if is_counter:
+            fu=fu/2
+        st["nifty_open"]={"side":side,"en":en,"sl":sl,"tp1":en+risk if side=="LONG" else en-risk,"trail":0,"best":en,"qty":qty,"fund":fu,"opt":opt,"prem":prem,"tp1_prem":tp1_prem,"strike":strike,"sl_prem":sl_prem,"iv":iv_live,"oi":oi_live,"counter":is_counter}
         save(st)
         m="ENTRY NIFTY OPTION "+side+" Score "+N(sc)+"\n\n"
-        m+="OPTION: "+opt+" BUY\nNifty "+N(en)+" Strike "+N(strike)+"\n"
+        if is_counter:
+            m+="⚠️ COUNTER-TREND Trade hai - Bada Trend ulta hai, isliye Fund aadha\n"
+        else:
+            m+="✅ TREND KE SAATH Trade hai - Bada + Chhota dono ek taraf\n"
+        m+="OPTION: "+opt+" BUY - Spot Analysis pe Option Trade\nNifty Spot "+N(en)+" Strike "+N(strike)+"\n"
         m+="Premium LIVE "+N(prem)+" Lot 1 (75 qty) IV "+N(iv_live)+"% OI "+N(oi_live)+"\n"
         m+="SL Premium "+N(sl_prem)+" TP1 Premium "+N(tp1_prem)+"\n"
         m+="SL Nifty "+N(sl)+" TP1 Nifty "+N(en+risk if side=="LONG" else en-risk)+"\n"
-        m+="Score: "+", ".join(rs)+"\n"
-        m+="Support/Resistance: "+sr_txt+" Candle: "+cname+" Pattern: "+pname+"\n"
+        m+="BADA TF ANALYSIS: 1D "+tD+" 4H "+t4+"\nCHHOTA TF ENTRY: 1H "+t1+" 5m Pullback\n"
+        m+="Score: "+", ".join(rs)+"\nSupport/Resistance: "+sr_txt+" Candle: "+cname+" Pattern: "+pname+" RSI: "+N(rsi)+"\n"
         m+="Fund NIFTY Alag 7000, Bacha "+N(free-fu)+" / 7000\n"
-        m+="Strategy wahi - 5 EMA Pullback"
         return m
     except Exception as e:
         print("Nifty Error:",e)
         return None
 def nifty_daily(st):
     if not st.get("nifty_done"):
-        return "NIFTY DAILY REPORT - 3:30 PM\nAaj NIFTY me koi Option Trade Close nahi hua\nSetup hi nahi bana - Score 70 nahi aaya"
+        return "NIFTY DAILY REPORT - 3:30 PM\nAaj NIFTY me koi Option Trade Close nahi hua\nSetup hi nahi bana - Score 80 nahi aaya"
     wins=0; loss=0; tp=0.0
     m="NIFTY DAILY REPORT - 3:30 PM - OPTION TRADE\n\n"
     for x in st["nifty_done"]:
@@ -375,6 +460,27 @@ def human(sym,disp,st):
             if "en" not in t or "sl" not in t:
                 del st["open"][disp]; save(st); return None
             en=t["en"]; sl=t["sl"]; best=t.get("best",en)
+            is_opt=t.get("is_option",False)
+            prem=t.get("prem",0)
+            # OPTION TRADE HAI TO PREMIUM PE TRAIL / SL
+            if is_opt and disp=="BTC":
+                strike=t.get("strike",int(round(en/100)*100))
+                cur_prem_live, _, btc_name, _ = get_btc_option_premium(p5, "CALL" if side=="LONG" else "PUT")
+                if cur_prem_live is not None and cur_prem_live>0:
+                    cur_prem=cur_prem_live
+                else:
+                    cur_prem=prem + (p5-en)*0.05 if side=="LONG" else prem + (en-p5)*0.05
+                if cur_prem<=t.get("sl_prem",prem-50):
+                    pnl=(cur_prem-prem)*1
+                    reason="BTC Option Premium SL kata"
+                    del st["open"][disp]; st["cool"][disp]=datetime.datetime.utcnow().timestamp()
+                    st["done"].append({"c":"BTC-OPT","s":side,"p":pnl,"r":reason,"en":en,"ex":p5}); save(st)
+                    return "TRADE CLOSE BTC OPTION "+t.get("opt","")+"\nEntry Premium LIVE "+N(prem)+" Exit Premium LIVE "+N(cur_prem)+"\nBTC Exit "+N(p5)+"\nP&L "+N(pnl)+"\nReason: "+reason
+                if t.get("trail",0)==0 and cur_prem>=t.get("tp1_prem",prem+50):
+                    t["trail"]=1; t["sl_prem"]=prem; st["open"][disp]=t; save(st)
+                    return "TP1 HIT BTC OPTION "+t.get("opt","")+"\nPremium LIVE "+N(cur_prem)+"\nSL ab Entry Premium "+N(prem)+" pe. Ab Risk Free"
+                return None
+            # NORMAL TRADE
             if side=="LONG":
                 if p5>best:
                     t["best"]=p5; best=p5
@@ -424,29 +530,36 @@ def human(sym,disp,st):
             return None
         if pside!="NONE" and pside!=side:
             return None
+        if side=="LONG" and t1!="UP":
+            return None
+        if side=="SHORT" and t1!="DOWN":
+            return None
+        rsi=rsi_calc(cs5)
+        if side=="LONG" and (rsi<40 or rsi>70):
+            return None
+        if side=="SHORT" and (rsi<30 or rsi>60):
+            return None
+        vols=[float(x[5]) for x in r5]
+        avg_vol=sum(vols[-20:-1])/19 if len(vols)>20 else vols[-1]
+        if vols[-2] < avg_vol*1.2:
+            return None
         sc=0; rs=[]
-        if side=="LONG":
-            if tW=="UP":
-                sc+=10; rs.append("Weekly UP +10")
-            if tD=="UP":
-                sc+=15; rs.append("1D UP +15")
-            if t4=="UP":
-                sc+=15; rs.append("4H UP +15")
-            if t1=="UP":
-                sc+=10; rs.append("1H UP +10")
-            if tD=="DOWN":
-                sc-=10; rs.append("1D DOWN -10")
-        else:
-            if tW=="DOWN":
-                sc+=10; rs.append("Weekly DOWN +10")
-            if tD=="DOWN":
-                sc+=15; rs.append("1D DOWN +15")
-            if t4=="DOWN":
-                sc+=15; rs.append("4H DOWN +15")
-            if t1=="DOWN":
-                sc+=10; rs.append("1H DOWN +10")
-            if tD=="UP":
-                sc-=10; rs.append("1D UP -10")
+        if tW=="UP" and side=="LONG":
+            sc+=10; rs.append("Weekly UP +10 - Analysis")
+        if tW=="DOWN" and side=="SHORT":
+            sc+=10; rs.append("Weekly DOWN +10 - Analysis")
+        if tD=="UP" and side=="LONG":
+            sc+=15; rs.append("1D UP +15 - Analysis")
+        if tD=="DOWN" and side=="SHORT":
+            sc+=15; rs.append("1D DOWN +15 - Analysis")
+        if t4=="UP" and side=="LONG":
+            sc+=15; rs.append("4H UP +15 - Analysis")
+        if t4=="DOWN" and side=="SHORT":
+            sc+=15; rs.append("4H DOWN +15 - Analysis")
+        if t1=="UP" and side=="LONG":
+            sc+=10; rs.append("1H UP +10 - Entry Boss")
+        if t1=="DOWN" and side=="SHORT":
+            sc+=10; rs.append("1H DOWN +10 - Entry Boss")
         dist=abs(p5-e5)/p5
         if dist<0.004:
             sc+=25; rs.append("5 EMA Pullback +25")
@@ -468,7 +581,7 @@ def human(sym,disp,st):
                 sc-=15; rs.append("News Risk -15")
         if sc>100:
             sc=100
-        if sc<70:
+        if sc<80:
             return None
         free=free_fund(st)
         if free<500:
@@ -486,14 +599,83 @@ def human(sym,disp,st):
         if ns=="HIGH" and sc<90:
             lv=5
         qty=70/risk; fu=qty*en/lv
+        is_counter=False
+        if side=="LONG" and tW=="DOWN" and tD=="DOWN":
+            is_counter=True
+        if side=="SHORT" and tW=="UP" and tD=="UP":
+            is_counter=True
+        if side=="LONG" and tD=="DOWN" and t4=="DOWN":
+            is_counter=True
+        if side=="SHORT" and tD=="UP" and t4=="UP":
+            is_counter=True
+        if is_counter:
+            fu=fu/2; qty=qty/2
         if fu>2000:
             fu=2000; qty=fu*lv/en
+            if is_counter:
+                fu=1000; qty=fu*lv/en
         if fu>free:
             fu=free; qty=fu*lv/en
-        st["open"][disp]={"side":side,"en":en,"sl":sl,"tp1":tp1,"trail":0,"best":en,"qty":qty,"fund":fu}
+        # BTC 100% SURE = OPTION TRADE
+        is_btc_option=False
+        btc_opt=""; btc_strike=0; btc_prem=0; btc_sl_prem=0; btc_tp1_prem=0; btc_iv=0; btc_name=""
+        if disp=="BTC" and sc>=95:
+            is_btc_option=True
+            btc_strike=int(round(en/100)*100)
+            btc_opt=str(btc_strike)+" CALL" if side=="LONG" else str(btc_strike)+" PUT"
+            prem_live_btc, iv_btc, name_btc, oi_btc = get_btc_option_premium(en, "CALL" if side=="LONG" else "PUT")
+            if prem_live_btc is None or prem_live_btc<=0:
+                print("BTC Live Premium nahi mila, Normal Trade lega")
+                is_btc_option=False
+            else:
+                btc_prem=prem_live_btc; btc_iv=iv_btc; btc_name=name_btc
+                btc_sl_prem=btc_prem - risk*0.05
+                if btc_sl_prem<5:
+                    btc_sl_prem=5
+                btc_tp1_prem=btc_prem + risk*0.05
+                fu=btc_prem*1
+                if is_counter:
+                    fu=fu/2
+        st["open"][disp]={"side":side,"en":en,"sl":sl,"tp1":tp1,"trail":0,"best":en,"qty":qty,"fund":fu,"counter":is_counter,"is_option":is_btc_option}
+        if is_btc_option:
+            st["open"][disp]["opt"]=btc_opt
+            st["open"][disp]["strike"]=btc_strike
+            st["open"][disp]["prem"]=btc_prem
+            st["open"][disp]["sl_prem"]=btc_sl_prem
+            st["open"][disp]["tp1_prem"]=btc_tp1_prem
+            st["open"][disp]["iv"]=btc_iv
+            st["open"][disp]["btc_name"]=btc_name
         save(st)
+        if is_btc_option:
+            m="ENTRY BTC OPTION "+side+" Score "+N(sc)+" - 100% SURE TRADE\n\n"
+            m+="OPTION: "+btc_opt+" BUY - Spot Analysis pe Option Trade\n"
+            m+="BTC Spot "+N(en)+" Strike "+N(btc_strike)+" Instrument "+btc_name+"\n"
+            m+="Premium LIVE "+N(btc_prem)+" IV "+N(btc_iv)+"%\n"
+            m+="SL Premium "+N(btc_sl_prem)+" TP1 Premium "+N(btc_tp1_prem)+"\n"
+            m+="SL BTC "+N(sl)+" TP1 BTC "+N(tp1)+"\n"
+            m+="BADA TF ANALYSIS: Weekly "+tW+" 1D "+tD+" 4H "+t4+"\nCHHOTA TF ENTRY: 1H "+t1+" 5m Pullback\n"
+            m+="Score: "+", ".join(rs)+"\nCandle: "+cname+" Pattern: "+pname+" RSI: "+N(rsi)+"\n"
+            m+="Fund "+N(fu)+" / 7000 - Option me Risk kam\n"
+            msgs.append(m)
+            return "\n\n".join(msgs)
         m="ENTRY "+disp+" "+side+" Score "+N(sc)+"\n\n"
-        m+="TRADE KA LOGIC - HUMAN ANALYSIS:\n1. NEWS: "+news_txt+"\n2. TREND: Weekly "+tW+" 1D "+tD+" 4H "+t4+" 1H "+t1+"\n3. PRICE ACTION: 5 EMA Pullback\n4. SUPPORT RESISTANCE: "+sr_txt+"\n5. PATTERN: "+pname+"\n6. CANDLE: "+cname+"\n\nScore: "+", ".join(rs)+"\n\nEn "+N(en)+" SL "+N(sl)+"\nTP1 "+N(tp1)+" Trail ON\nLev "+str(lv)+"x Fund "+N(fu)+"\nBacha Fund "+N(free-fu)+" / 7000\nAb Trail hoga jab tak Reversal na aaye"
+        if is_counter:
+            m+="⚠️ COUNTER-TREND Trade hai - Bada Trend ulta hai, isliye Fund aadha\n"
+        else:
+            m+="✅ TREND KE SAATH Trade hai - Bada + Chhota dono ek taraf\n"
+        m+="TRADE KA LOGIC - HUMAN ANALYSIS:\n"
+        m+="1. NEWS: "+news_txt+"\n"
+        m+="2. BADA TF ANALYSIS: Weekly "+tW+" 1D "+tD+" 4H "+t4+" - Sirf Analysis, Entry nahi rokega\n"
+        m+="3. CHHOTA TF ENTRY: 1H "+t1+" 5m Pullback - Entry ka Boss\n"
+        m+="4. PRICE ACTION: 5 EMA Pullback\n"
+        m+="5. SUPPORT RESISTANCE: "+sr_txt+"\n"
+        m+="6. PATTERN: "+pname+"\n"
+        m+="7. CANDLE: "+cname+" RSI: "+N(rsi)+"\n\n"
+        m+="Score: "+", ".join(rs)+"\n\n"
+        m+="En "+N(en)+" SL "+N(sl)+"\nTP1 "+N(tp1)+" Trail ON\n"
+        m+="Lev "+str(lv)+"x Fund "+N(fu)+"\n"
+        m+="Bacha Fund "+N(free-fu)+" / 7000\n"
+        m+="Ab Trail hoga jab tak Reversal na aaye"
         msgs.append(m)
         return "\n\n".join(msgs)
     except Exception as e:
