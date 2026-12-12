@@ -487,7 +487,7 @@ def human(sym,disp,st):
                     t["sl"]=en; t["trail"]=1; st["open"][disp]=t; save(st)
                     msgs.append("TP1 HIT "+disp+" LONG\nSL Entry pe. Ab Risk Free")
                 if p5<=sl:
-                   pnl=(sl-en)*t.get("qty",0) if sl>en else (-70.0 if sl<en else 0.0)
+                    pnl=(sl-en)*t.get("qty",0) if sl>en else (-70.0 if sl<en else 0.0)
                     reason="Reversal aaya, Trail SL kata" if sl>en else ("TP1 ke baad SL Entry pe kata, No Loss" if sl==en else "SL kata, Trend ulta hua")
                     del st["open"][disp]; st["cool"][disp]=datetime.datetime.utcnow().timestamp()
                     st["done"].append({"c":disp,"s":side,"p":pnl,"r":reason,"en":en,"ex":p5}); save(st)
@@ -725,3 +725,5 @@ except Exception as e:
         sd("Bot Error: "+str(e))
     except Exception:
         pass
+                    
+         
