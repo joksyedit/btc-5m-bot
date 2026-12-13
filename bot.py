@@ -1,10 +1,12 @@
-
 import os
 import json
 import logging
 import requests
+
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
+
+from news_engine import scan_and_analyze, get_news_bias
 
 # =========================================================
 # CONFIGURATION
@@ -20,14 +22,11 @@ RISK_PERCENT = 1.0
 TP1_R = 1.2
 
 EMA_PERIOD = 5
-TIMEFRAME = "5m"
 
-# BTC Delta contract
 MARKETS = {
     "BTC": "BTCUSD"
 }
 
-# Gold symbol: GitHub Actions variable GOLD_SYMBOL se set karo.
 GOLD_SYMBOL = os.getenv("GOLD_SYMBOL", "").strip()
 
 if GOLD_SYMBOL:
@@ -35,6 +34,9 @@ if GOLD_SYMBOL:
 
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+
+NEWS_MAX_AGE_HOURS = 6
+NEWS_MIN_CONFIDENCE = 60
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,12 +48,12 @@ log = logging.getLogger("HumanBot")
 SESSION = requests.Session()
 SESSION.headers.update({
     "Accept": "application/json",
-    "User-Agent": "HumanPaperBot/1.0"
+    "User-Agent": "HumanPaperBot/2.0"
 })
 
 
 # =========================================================
-# STATE MANAGEMENT
+# STATE
 # =========================================================
 
 def default_state():
@@ -60,7 +62,9 @@ def default_state():
         "positions": {},
         "last_processed": {},
         "trades": [],
-        "version": 2
+        "processed_news": [],
+        "news_analysis": [],
+        "version": 3
     }
 
 
@@ -68,24 +72,18 @@ def load_state():
     if not STATE_FILE.exists():
         return default_state()
 
-    try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
+    with open(STATE_FILE, "r", encoding="utf-8") as f:
+        data = json.load(f)
 
-        if not isinstance(data, dict):
-            return default_state()
+    if not isinstance(data, dict):
+        raise ValueError("Invalid state.json")
 
-        data.setdefault("capital", CAPITAL)
-        data.setdefault("positions", {})
-        data.setdefault("last_processed", {})
-        data.setdefault("trades", [])
-        data.setdefault("version", 2)
+    defaults = default_state()
 
-        return data
+    for key, value in defaults.items():
+        data.setdefault(key, value)
 
-    except Exception:
-        log.exception("State file could not be loaded")
-        raise
+    return data
 
 
 def save_state(state):
@@ -122,10 +120,11 @@ def telegram(message):
         )
 
         response.raise_for_status()
+
         result = response.json()
 
         if not result.get("ok"):
-            log.error("Telegram rejected message: %s", result)
+            log.error("Telegram rejected message")
             return False
 
         return True
@@ -136,30 +135,28 @@ def telegram(message):
 
 
 # =========================================================
-# DELTA EXCHANGE MARKET DATA
+# DELTA MARKET DATA
 # =========================================================
 
 def get_candles(symbol, resolution="5m", count=150):
+
     now = int(datetime.now(timezone.utc).timestamp())
 
-    seconds = {
+    intervals = {
         "5m": 300,
-        "15m": 900,
         "1h": 3600,
         "4h": 14400
     }
 
-    interval = seconds.get(resolution)
+    interval = intervals.get(resolution)
 
     if interval is None:
-        raise ValueError(f"Unsupported timeframe: {resolution}")
+        raise ValueError("Unsupported timeframe")
 
     start = now - interval * (count + 5)
 
-    url = f"{BASE_URL}/v2/history/candles"
-
     response = SESSION.get(
-        url,
+        f"{BASE_URL}/v2/history/candles",
         params={
             "resolution": resolution,
             "symbol": symbol,
@@ -170,16 +167,15 @@ def get_candles(symbol, resolution="5m", count=150):
     )
 
     response.raise_for_status()
+
     payload = response.json()
 
     if not payload.get("success"):
         raise RuntimeError(f"Delta API error: {payload}")
 
-    rows = payload.get("result", [])
-
     candles = []
 
-    for row in rows:
+    for row in payload.get("result", []):
         candles.append({
             "time": int(row["time"]),
             "open": float(row["open"]),
@@ -191,12 +187,12 @@ def get_candles(symbol, resolution="5m", count=150):
 
     candles.sort(key=lambda x: x["time"])
 
-    # Only fully completed candles.
+    # Completed candles only.
     current_bucket = now - (now % interval)
 
     candles = [
-        candle for candle in candles
-        if candle["time"] + interval <= current_bucket
+        c for c in candles
+        if c["time"] + interval <= current_bucket
     ]
 
     return candles[-count:]
@@ -207,22 +203,53 @@ def get_candles(symbol, resolution="5m", count=150):
 # =========================================================
 
 def calculate_ema(values, period=5):
+
     if len(values) < period:
         return []
 
     multiplier = 2 / (period + 1)
 
-    ema_values = [sum(values[:period]) / period]
+    result = [sum(values[:period]) / period]
 
     for price in values[period:]:
-        previous = ema_values[-1]
-        current = (
-            (price - previous) * multiplier
-            + previous
-        )
-        ema_values.append(current)
+        previous = result[-1]
 
-    return ema_values
+        result.append(
+            (price - previous) * multiplier + previous
+        )
+
+    return result
+
+
+def candle_analysis(candles):
+
+    closes = [c["close"] for c in candles]
+
+    ema_values = calculate_ema(
+        closes,
+        EMA_PERIOD
+    )
+
+    if not ema_values:
+        return []
+
+    offset = len(closes) - len(ema_values)
+
+    result = []
+
+    for index, candle in enumerate(candles):
+
+        ema_index = index - offset
+
+        if ema_index < 0:
+            continue
+
+        item = dict(candle)
+        item["ema5"] = ema_values[ema_index]
+
+        result.append(item)
+
+    return result
 
 
 # =========================================================
@@ -230,6 +257,7 @@ def calculate_ema(values, period=5):
 # =========================================================
 
 def higher_timeframe_trend(symbol):
+
     candles_1h = get_candles(symbol, "1h", 100)
     candles_4h = get_candles(symbol, "4h", 100)
 
@@ -245,107 +273,26 @@ def higher_timeframe_trend(symbol):
     if not ema_1h or not ema_4h:
         return "NEUTRAL"
 
-    bullish = (
+    if (
         close_1h[-1] > ema_1h[-1]
         and close_4h[-1] > ema_4h[-1]
-    )
-
-    bearish = (
-        close_1h[-1] < ema_1h[-1]
-        and close_4h[-1] < ema_4h[-1]
-    )
-
-    if bullish:
+    ):
         return "LONG"
 
-    if bearish:
+    if (
+        close_1h[-1] < ema_1h[-1]
+        and close_4h[-1] < ema_4h[-1]
+    ):
         return "SHORT"
 
     return "NEUTRAL"
 
 
 # =========================================================
-# SUPPORT AND RESISTANCE
-# =========================================================
-
-def support_resistance(candles, lookback=30):
-    recent = candles[-lookback:]
-
-    if not recent:
-        return None, None
-
-    support = min(c["low"] for c in recent)
-    resistance = max(c["high"] for c in recent)
-
-    return support, resistance
-
-
-# =========================================================
-# CANDLE ANALYSIS
-# =========================================================
-
-def candle_description(candle):
-    body = abs(candle["close"] - candle["open"])
-    total = candle["high"] - candle["low"]
-
-    if total <= 0:
-        return "DOJI"
-
-    body_ratio = body / total
-
-    if body_ratio < 0.10:
-        return "DOJI"
-
-    if candle["close"] > candle["open"]:
-        if body_ratio > 0.70:
-            return "STRONG_BULLISH"
-        return "BULLISH"
-
-    if body_ratio > 0.70:
-        return "STRONG_BEARISH"
-
-    return "BEARISH"
-
-
-def candle_analysis(candles):
-    if len(candles) < 30:
-        return None
-
-    closes = [c["close"] for c in candles]
-    ema_values = calculate_ema(closes, EMA_PERIOD)
-
-    if not ema_values:
-        return None
-
-    # EMA list starts after the first EMA_PERIOD candles.
-    ema_offset = len(closes) - len(ema_values)
-
-    result = []
-
-    for index, candle in enumerate(candles):
-        ema_index = index - ema_offset
-
-        if ema_index < 0:
-            continue
-
-        item = dict(candle)
-        item["ema5"] = ema_values[ema_index]
-        item["formation"] = candle_description(candle)
-
-        result.append(item)
-
-    return result
-        
-# =========================================================
-# STRATEGY: EMA5 + CONFIRMATION + BREAKOUT
+# EMA5 CONFIRMATION + BREAKOUT
 # =========================================================
 
 def find_entry_signal(candles):
-    """
-    Candle 1: EMA5 ke upar/below close.
-    Candle 2: Confirmation candle.
-    Candle 3: Confirmation candle ka high/low break.
-    """
 
     if len(candles) < 3:
         return None
@@ -354,43 +301,85 @@ def find_entry_signal(candles):
     confirmation = candles[-2]
     trigger = candles[-1]
 
-    # LONG setup
+    # LONG
     if (
         first["close"] > first["ema5"]
-        and confirmation["close"] > first["ema5"]
         and trigger["high"] >= confirmation["high"]
     ):
         return {
             "side": "LONG",
             "entry": confirmation["high"],
             "sl": confirmation["low"],
-            "signal_time": trigger["time"],
-            "confirmation_time": confirmation["time"]
+            "signal_time": trigger["time"]
         }
 
-    # SHORT setup
+    # SHORT
     if (
         first["close"] < first["ema5"]
-        and confirmation["close"] < first["ema5"]
         and trigger["low"] <= confirmation["low"]
     ):
         return {
             "side": "SHORT",
             "entry": confirmation["low"],
             "sl": confirmation["high"],
-            "signal_time": trigger["time"],
-            "confirmation_time": confirmation["time"]
+            "signal_time": trigger["time"]
         }
 
     return None
 
 
 # =========================================================
-# PAPER POSITION SIZING
+# FRESH NEWS FILTER
+# =========================================================
+
+def recent_news(state):
+
+    cutoff = datetime.now(timezone.utc) - timedelta(
+        hours=NEWS_MAX_AGE_HOURS
+    )
+
+    valid = []
+
+    for item in state.get("news_analysis", []):
+
+        try:
+            analyzed_at = datetime.fromisoformat(
+                item["analyzed_at"].replace("Z", "+00:00")
+            )
+
+            if analyzed_at < cutoff:
+                continue
+
+            valid.append(item)
+
+        except (KeyError, ValueError, TypeError):
+            continue
+
+    return valid
+
+
+def hybrid_news_bias(state, asset):
+
+    news_items = recent_news(state)
+
+    bias = get_news_bias(news_items, asset)
+
+    if bias.get("bias") not in ("bullish", "bearish"):
+        return None
+
+    if int(bias.get("confidence", 0)) < NEWS_MIN_CONFIDENCE:
+        return None
+
+    return bias
+
+
+# =========================================================
+# POSITION SIZING
 # =========================================================
 
 def calculate_quantity(capital, entry, stop_loss):
-    risk_amount = capital * (RISK_PERCENT / 100)
+
+    risk_amount = capital * RISK_PERCENT / 100
 
     risk_per_unit = abs(entry - stop_loss)
 
@@ -399,17 +388,16 @@ def calculate_quantity(capital, entry, stop_loss):
 
     quantity = risk_amount / risk_per_unit
 
-    # Do not use leverage or exceed available capital.
     max_quantity = capital / entry if entry > 0 else 0
 
     return max(0.0, min(quantity, max_quantity))
-
-
+        
 # =========================================================
 # OPEN PAPER POSITION
 # =========================================================
 
-def open_position(state, market, signal):
+def open_position(state, market, signal, news):
+
     if market in state["positions"]:
         return False
 
@@ -435,6 +423,7 @@ def open_position(state, market, signal):
         return False
 
     risk = abs(entry - sl)
+
     tp1 = (
         entry + risk * TP1_R
         if signal["side"] == "LONG"
@@ -450,107 +439,38 @@ def open_position(state, market, signal):
         "quantity": quantity,
         "risk": risk,
         "tp1_hit": False,
-        "opened_at": signal["signal_time"]
+        "opened_at": signal["signal_time"],
+        "news_title": news.get("title", ""),
+        "news_bias": news.get("bias", "")
     }
 
     message = (
-        f"🧪 PAPER TRADE OPENED\n\n"
+        f"🧪 HYBRID PAPER TRADE\n\n"
         f"Market: {market}\n"
         f"Side: {signal['side']}\n"
         f"Entry: {entry:.4f}\n"
-        f"Stop Loss: {sl:.4f}\n"
+        f"SL: {sl:.4f}\n"
         f"TP1: {tp1:.4f}\n"
-        f"Quantity: {quantity:.6f}\n"
-        f"Risk budget: ₹{state['capital'] * RISK_PERCENT / 100:.2f}\n"
+        f"Quantity: {quantity:.6f}\n\n"
+        f"News bias: {news['bias']}\n"
+        f"AI confidence: {news['confidence']}%\n"
+        f"News: {news.get('title', '')}\n\n"
         f"Mode: PAPER ONLY"
     )
 
     telegram(message)
-    log.info(message)
+
+    log.info("Paper position opened: %s", market)
 
     return True
 
 
 # =========================================================
-# MANAGE OPEN PAPER POSITION
-# =========================================================
-
-def manage_position(state, market, candles):
-    position = state["positions"].get(market)
-
-    if not position or not candles:
-        return
-
-    latest = candles[-1]
-
-    side = position["side"]
-    entry = position["entry"]
-    sl = position["sl"]
-    tp1 = position["tp1"]
-    quantity = position["quantity"]
-
-    high = latest["high"]
-    low = latest["low"]
-    close = latest["close"]
-
-    # LONG position
-    if side == "LONG":
-
-        if low <= sl:
-            close_position(
-                state, market, sl, "STOP LOSS HIT"
-            )
-            return
-
-        if not position["tp1_hit"] and high >= tp1:
-            position["tp1_hit"] = True
-            position["sl"] = entry
-
-            telegram(
-                f"🎯 TP1 HIT\n"
-                f"{market}\n"
-                f"Price: {tp1:.4f}\n"
-                f"SL moved to breakeven."
-            )
-
-        if position["tp1_hit"]:
-            new_sl = latest["low"]
-
-            if new_sl > position["sl"] and new_sl < close:
-                position["sl"] = new_sl
-
-    # SHORT position
-    else:
-
-        if high >= sl:
-            close_position(
-                state, market, sl, "STOP LOSS HIT"
-            )
-            return
-
-        if not position["tp1_hit"] and low <= tp1:
-            position["tp1_hit"] = True
-            position["sl"] = entry
-
-            telegram(
-                f"🎯 TP1 HIT\n"
-                f"{market}\n"
-                f"Price: {tp1:.4f}\n"
-                f"SL moved to breakeven."
-            )
-
-        if position["tp1_hit"]:
-            new_sl = latest["high"]
-
-            if new_sl < position["sl"] and new_sl > close:
-                position["sl"] = new_sl
-
-
-# =========================================================
-# CLOSE PAPER POSITION
+# CLOSE POSITION
 # =========================================================
 
 def close_position(state, market, exit_price, reason):
+
     position = state["positions"].get(market)
 
     if not position:
@@ -578,75 +498,161 @@ def close_position(state, market, exit_price, reason):
     }
 
     state["trades"].append(trade)
+
     del state["positions"][market]
 
-    message = (
+    telegram(
         f"📊 PAPER TRADE CLOSED\n\n"
         f"Market: {market}\n"
         f"Reason: {reason}\n"
         f"Entry: {entry:.4f}\n"
         f"Exit: {exit_price:.4f}\n"
-        f"Quantity: {quantity:.6f}\n"
-        f"Gross P&L: {pnl:.2f}\n"
-        f"Paper capital: {state['capital']:.2f}"
+        f"P&L: {pnl:.4f}\n"
+        f"Capital: {state['capital']:.2f}\n"
+        f"Mode: PAPER ONLY"
     )
-
-    telegram(message)
-    log.info(message)
 
 
 # =========================================================
-# MARKET PROCESSING
+# MANAGE OPEN POSITION
+# =========================================================
+
+def manage_position(state, market, candles):
+
+    position = state["positions"].get(market)
+
+    if not position or not candles:
+        return
+
+    latest = candles[-1]
+
+    side = position["side"]
+    sl = position["sl"]
+    entry = position["entry"]
+    tp1 = position["tp1"]
+
+    high = latest["high"]
+    low = latest["low"]
+    close = latest["close"]
+
+    if side == "LONG":
+
+        if low <= sl:
+            close_position(state, market, sl, "STOP LOSS HIT")
+            return
+
+        if not position["tp1_hit"] and high >= tp1:
+
+            position["tp1_hit"] = True
+            position["sl"] = entry
+
+            telegram(
+                f"🎯 TP1 HIT: {market}\n"
+                f"SL moved to breakeven."
+            )
+
+        if position["tp1_hit"]:
+
+            new_sl = latest["low"]
+
+            if new_sl > position["sl"] and new_sl < close:
+                position["sl"] = new_sl
+
+    else:
+
+        if high >= sl:
+            close_position(state, market, sl, "STOP LOSS HIT")
+            return
+
+        if not position["tp1_hit"] and low <= tp1:
+
+            position["tp1_hit"] = True
+            position["sl"] = entry
+
+            telegram(
+                f"🎯 TP1 HIT: {market}\n"
+                f"SL moved to breakeven."
+            )
+
+        if position["tp1_hit"]:
+
+            new_sl = latest["high"]
+
+            if new_sl < position["sl"] and new_sl > close:
+                position["sl"] = new_sl
+
+
+# =========================================================
+# PROCESS MARKET: NEWS + TECHNICAL
 # =========================================================
 
 def process_market(state, market, symbol):
-    log.info("Processing %s (%s)", market, symbol)
+
+    log.info("Processing %s", market)
 
     candles = get_candles(symbol, "5m", 150)
 
     if len(candles) < 30:
-        log.warning("Not enough candles for %s", market)
+        log.warning("Insufficient candles: %s", market)
         return
 
-    # Manage existing position first.
     if market in state["positions"]:
         manage_position(state, market, candles)
         return
 
-    # Do not process the same candle twice.
     candle_id = str(candles[-1]["time"])
 
     if state["last_processed"].get(market) == candle_id:
-        log.info("Already processed candle: %s", market)
         return
 
-    state["last_processed"][market] = candle_id
-
+    # Mark candle only after processing attempt.
     analysis = candle_analysis(candles)
 
-    if not analysis or len(analysis) < 3:
+    if len(analysis) < 3:
+        return
+
+    signal = find_entry_signal(analysis)
+
+    if not signal:
+        state["last_processed"][market] = candle_id
         return
 
     trend = higher_timeframe_trend(symbol)
 
-    support, resistance = support_resistance(candles)
+    if signal["side"] != trend:
+        log.info("%s rejected: higher timeframe mismatch", market)
+        state["last_processed"][market] = candle_id
+        return
 
-    signal = find_entry_signal(analysis)
+    news = hybrid_news_bias(state, market)
 
-    log.info(
-        "%s trend=%s support=%s resistance=%s signal=%s",
-        market, trend, support, resistance, signal
+    if not news:
+        log.info("%s rejected: no qualifying fresh news", market)
+        state["last_processed"][market] = candle_id
+        return
+
+    expected_bias = (
+        "bullish"
+        if signal["side"] == "LONG"
+        else "bearish"
     )
 
-    if not signal:
+    if news["bias"] != expected_bias:
+        log.info("%s rejected: news and technical conflict", market)
+        state["last_processed"][market] = candle_id
         return
 
-    # Higher timeframe direction filter.
-    if signal["side"] != trend:
-        log.info("Signal rejected by higher timeframe filter")
-        return
+    opened = open_position(
+        state,
+        market,
+        signal,
+        news
+    )
 
-    open_position(state, market, signal)
+    state["last_processed"][market] = candle_id
+
+    if opened:
+        log.info("Hybrid trade opened: %s", market)
 
 
 # =========================================================
@@ -654,38 +660,68 @@ def process_market(state, market, symbol):
 # =========================================================
 
 def main():
+
     if os.getenv("TRADING_MODE", "PAPER").upper() != "PAPER":
-        raise RuntimeError(
-            "This bot supports PAPER mode only."
-        )
+        raise RuntimeError("PAPER mode only")
 
     state = load_state()
 
-    telegram(
-        "🤖 Human Bot started\n"
-        "Mode: PAPER ONLY\n"
-        f"Capital: ₹{state['capital']:.2f}"
-    )
+    # Scan and analyze fresh news.
+    try:
+        decisions = scan_and_analyze(state)
+
+        for item in decisions:
+
+            analysis = item.get("analysis", {})
+
+            if not analysis.get("relevant"):
+                continue
+
+            if analysis.get("importance") != "high":
+                continue
+
+            telegram(
+                f"📰 HIGH IMPACT NEWS\n\n"
+                f"{item.get('title', '')}\n\n"
+                f"AI Summary:\n"
+                f"{analysis.get('summary', '')}\n\n"
+                f"BTC: {analysis.get('btc', {}).get('bias')}\n"
+                f"GOLD: {analysis.get('gold', {}).get('bias')}\n\n"
+                f"Source: {item.get('url', '')}"
+            )
+
+        save_state(state)
+
+    except Exception:
+        log.exception("News engine failed")
+
+    # Process BTC and GOLD.
+    if not MARKETS:
+        log.error("No markets configured. GOLD_SYMBOL is missing.")
+        telegram("⚠️ No market symbols configured.")
+        return
 
     for market, symbol in MARKETS.items():
+
         try:
             process_market(state, market, symbol)
             save_state(state)
 
         except Exception as error:
+
             log.exception("Market error: %s", market)
 
             telegram(
                 f"⚠️ BOT ERROR\n"
                 f"Market: {market}\n"
-                f"Error: {str(error)[:500]}"
+                f"Error: {str(error)[:400]}"
             )
 
     save_state(state)
 
-    log.info("Bot cycle completed.")
+    log.info("Paper trading cycle completed.")
 
 
 if __name__ == "__main__":
     main()
-        
+                
