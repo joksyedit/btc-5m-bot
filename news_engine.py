@@ -10,8 +10,11 @@ import feedparser
 
 log = logging.getLogger("NewsEngine")
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv(
+    "GEMINI_MODEL",
+    "gemini-3.5-flash-lite"
+).strip()
 
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -26,7 +29,7 @@ RSS_FEEDS = {
     ],
     "macro": [
         "https://www.federalreserve.gov/feeds/press_all.xml",
-        "https://www.bls.gov/feed/news_release/rss.xml"
+        "https://www.bls.gov/feed/bls_latest.rss"
     ]
 }
 
@@ -58,19 +61,30 @@ def fetch_news():
 
                 feed = feedparser.parse(response.content)
 
+                if getattr(feed, "bozo", False):
+                    log.warning(
+                        "RSS parsing warning: %s",
+                        feed_url
+                    )
+
                 for entry in feed.entries[:10]:
-                    title = entry.get("title", "").strip()
-                    link = entry.get("link", "").strip()
+                    title = str(
+                        entry.get("title", "")
+                    ).strip()
+
+                    link = str(
+                        entry.get("link", "")
+                    ).strip()
 
                     if not title or not link:
                         continue
 
-                    summary = entry.get(
-                        "summary", ""
+                    summary = str(
+                        entry.get("summary", "")
                     ).strip()
 
-                    published = entry.get(
-                        "published", ""
+                    published = str(
+                        entry.get("published", "")
                     )
 
                     articles.append({
@@ -82,10 +96,17 @@ def fetch_news():
                         "source": category
                     })
 
-            except Exception:
-                log.exception(
-                    "News feed failed: %s",
-                    feed_url
+                log.info(
+                    "RSS fetched: %s (%s articles)",
+                    feed_url,
+                    len(feed.entries)
+                )
+
+            except Exception as exc:
+                log.warning(
+                    "News feed failed: %s | %s",
+                    feed_url,
+                    exc
                 )
 
     unique = {}
@@ -93,12 +114,18 @@ def fetch_news():
     for article in articles:
         unique[article["id"]] = article
 
-    return list(unique.values())[:MAX_NEWS_PER_RUN]
+    result = list(unique.values())[:MAX_NEWS_PER_RUN]
+
+    log.info("Total unique news collected: %s", len(result))
+
+    return result
 
 
 def analyze_with_ai(article):
     if not GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY is missing")
+        raise RuntimeError(
+            "GEMINI_API_KEY is missing in GitHub Secrets"
+        )
 
     prompt = f"""
 You are a cautious financial news analyst.
@@ -146,31 +173,92 @@ Allowed importance: high, medium, low.
 Confidence must be an integer from 0 to 100.
 """
 
-    response = SESSION.post(
-        GEMINI_URL,
-        params={"key": GEMINI_API_KEY},
-        json={
-            "contents": [{
-                "parts": [{"text": prompt}]
-            }],
-            "generationConfig": {
-                "temperature": 0.1,
-                "responseMimeType": "application/json"
-            }
-        },
-        timeout=35
-    )
+    request_body = {
+        "contents": [{
+            "parts": [{"text": prompt}]
+        }],
+        "generationConfig": {
+            "responseMimeType": "application/json"
+        }
+    }
 
-    response.raise_for_status()
+    response = None
+
+    for attempt in range(3):
+        response = SESSION.post(
+            GEMINI_URL,
+            params={"key": GEMINI_API_KEY},
+            json=request_body,
+            timeout=45
+        )
+
+        if response.status_code not in (
+            429, 500, 502, 503, 504
+        ):
+            break
+
+        log.warning(
+            "Gemini temporary error: HTTP %s, attempt %s",
+            response.status_code,
+            attempt + 1
+        )
+
+        time.sleep(2 ** attempt)
+
+    if response is None:
+        raise RuntimeError("Gemini returned no response")
+
+    if not response.ok:
+        log.error(
+            "Gemini API HTTP %s: %s",
+            response.status_code,
+            response.text[:1000]
+        )
+        response.raise_for_status()
 
     payload = response.json()
 
-    text = (
-        payload["candidates"][0]["content"]
-        ["parts"][0]["text"]
-    )
+    candidates = payload.get("candidates", [])
+
+    if not candidates:
+        raise ValueError(
+            "Gemini returned no candidates: "
+            + str(payload)[:500]
+        )
+
+    content = candidates[0].get("content", {})
+    parts = content.get("parts", [])
+
+    text = "".join(
+        part.get("text", "")
+        for part in parts
+        if isinstance(part, dict)
+    ).strip()
+
+    if not text:
+        raise ValueError("Gemini returned empty text")
+
+    if text.startswith("```"):
+        text = text.replace("```json", "", 1)
+        text = text.replace("```", "").strip()
 
     result = json.loads(text)
+
+    if not isinstance(result, dict):
+        raise ValueError("AI response is not a JSON object")
+
+    if not isinstance(result.get("relevant"), bool):
+        raise ValueError("Invalid relevant field")
+
+    if result.get("credibility") not in (
+        "high", "medium", "low", "unverified"
+    ):
+        raise ValueError("Invalid credibility")
+
+    if result.get("importance") not in (
+        "high", "medium", "low"
+    ):
+        raise ValueError("Invalid importance")
 
     for asset in ("btc", "gold"):
         item = result.get(asset, {})
@@ -178,12 +266,15 @@ Confidence must be an integer from 0 to 100.
         if item.get("bias") not in (
             "bullish", "bearish", "neutral"
         ):
-            raise ValueError("Invalid AI bias")
+            raise ValueError("Invalid AI bias: " + asset)
 
         confidence = int(item.get("confidence", 0))
 
         if not 0 <= confidence <= 100:
-            raise ValueError("Invalid confidence")
+            raise ValueError("Invalid confidence: " + asset)
+
+        item["confidence"] = confidence
+        result[asset] = item
 
     return result
 
@@ -191,7 +282,7 @@ Confidence must be an integer from 0 to 100.
 def scan_and_analyze(state):
     """
     Fetches new news and analyzes it once.
-    Returns news analysis results.
+    Returns newly analyzed news.
     Does NOT open trades.
     """
 
@@ -201,6 +292,11 @@ def scan_and_analyze(state):
 
     articles = fetch_news()
     decisions = []
+
+    log.info(
+        "News scan started. New articles available: %s",
+        len(articles)
+    )
 
     for article in articles:
         news_id = article["id"]
@@ -224,11 +320,10 @@ def scan_and_analyze(state):
             }
 
             decisions.append(decision)
-
             processed.add(news_id)
 
             log.info(
-                "News analyzed: %s",
+                "News analyzed successfully: %s",
                 article["title"]
             )
 
@@ -251,16 +346,24 @@ def scan_and_analyze(state):
         state.get("news_analysis", []) + decisions
     )[-200:]
 
+    log.info(
+        "News scan completed. Successfully analyzed: %s",
+        len(decisions)
+    )
+
     return decisions
 
 
 def get_news_bias(decisions, asset):
     """
-    Returns the strongest recent news bias.
+    Returns the strongest qualifying news bias.
     asset must be BTC or GOLD.
     """
 
     key = asset.lower()
+
+    if key not in ("btc", "gold"):
+        raise ValueError("Asset must be BTC or GOLD")
 
     relevant = []
 
@@ -275,19 +378,25 @@ def get_news_bias(decisions, asset):
         ):
             continue
 
-        impact = analysis.get("importance")
-
-        if impact not in ("high", "medium"):
+        if analysis.get("importance") not in (
+            "high", "medium"
+        ):
             continue
 
         asset_data = analysis.get(key, {})
 
         bias = asset_data.get("bias")
-        confidence = int(
-            asset_data.get("confidence", 0)
-        )
 
-        if bias not in ("bullish", "bearish", "neutral"):
+        try:
+            confidence = int(
+                asset_data.get("confidence", 0)
+            )
+        except (ValueError, TypeError):
+            continue
+
+        if bias not in (
+            "bullish", "bearish", "neutral"
+        ):
             continue
 
         if confidence < 60:
@@ -314,4 +423,4 @@ def get_news_bias(decisions, asset):
     )
 
     return relevant[0]
-  
+        
