@@ -38,8 +38,10 @@
   "capital": 10000.0,
   "positions": {},
   "last_processed": {
-    "BTC": "1797165900"
+    "BTC": "1797166200"
   },
   "trades": [],
-  "version": 2
+  "version": 2,
+  "processed_news": [],
+  "news_analysis": []
 }
