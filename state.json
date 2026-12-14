@@ -38,20 +38,21 @@
   "capital": 10000.0,
   "positions": {},
   "last_processed": {
-    "BTC": "1797229200"
+    "BTC": "1797229500"
   },
   "trades": [],
   "version": 2,
   "processed_news": [
-    "b5229bdee76b6c7ec4df4949d8c5dba0ab027a9170575377a6410817ba82700e",
-    "ccb2d8817082ecd59273ad975ef06b04de3e16fe1e7a94d7164a24bd3dcf91f2",
-    "9db2c31472cec87ca3b6080e81a193bd1ecbe7833f841360b4c7bbb5cc6efcfe",
-    "da5719da08264c73aeeaadd2c2032da8cf6a5ec75b896bd45ec27d9948db98dc",
-    "be5f986339538b10806e768cc6bfb21a4aeedbdadc6a10ebc5077385d1dcca7a",
     "4317a30035b72015097b0e376c958bdeb28e96f4ef2befdd9e4bd4848d82f3ab",
-    "cf2c2ee902d6a1f3a18d30b5b766f473726b4050a52c5bfbf8a87c5536b5c769",
-    "8f880a4b0ce3da6ea4e4679b0a820535dbeaecf8aa5e5b77f76a6a2aa92f9d3c",
+    "b5229bdee76b6c7ec4df4949d8c5dba0ab027a9170575377a6410817ba82700e",
     "0c593228db08263b689b68211353ec2d21ab7f0b0f8126c3c6ab81d6011b0879",
+    "d2eec88504decb89ab22a328877919720f078a07f371d11a1af4f7ef031160e5",
+    "ccb2d8817082ecd59273ad975ef06b04de3e16fe1e7a94d7164a24bd3dcf91f2",
+    "be5f986339538b10806e768cc6bfb21a4aeedbdadc6a10ebc5077385d1dcca7a",
+    "cf2c2ee902d6a1f3a18d30b5b766f473726b4050a52c5bfbf8a87c5536b5c769",
+    "da5719da08264c73aeeaadd2c2032da8cf6a5ec75b896bd45ec27d9948db98dc",
+    "8f880a4b0ce3da6ea4e4679b0a820535dbeaecf8aa5e5b77f76a6a2aa92f9d3c",
+    "9db2c31472cec87ca3b6080e81a193bd1ecbe7833f841360b4c7bbb5cc6efcfe",
     "8db6748a78497a43dc30e9bb79c965589fa7ff1044bf38a39d4eebacc35dd5e0"
   ],
   "news_analysis": [
@@ -293,6 +294,30 @@
           "reason": "An isolated exchange freeze in Australia is unlikely to have a direct or measurable impact on gold markets."
         },
         "summary": "Australian cryptocurrency application Bamboo has frozen withdrawals, trapping $18.5 million in customer funds."
+      }
+    },
+    {
+      "id": "d2eec88504decb89ab22a328877919720f078a07f371d11a1af4f7ef031160e5",
+      "title": "Bitcoin\u2019s forced selling is over, says analyst who called the crash from $126,000",
+      "url": "https://www.coindesk.com/markets/2026/12/14/bitcoin-s-forced-selling-is-over-says-analyst-who-called-the-crash-from-usd126-000",
+      "published": "Mon, 14 Dec 2026 06:29:54 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:31:18.862754+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "medium",
+        "btc": {
+          "bias": "bullish",
+          "confidence": 60,
+          "reason": "An analyst suggests that forced selling in Bitcoin has concluded, potentially easing downward pressure, though past crash predictions do not guarantee future price recovery."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "The news is specific to cryptocurrency markets and does not contain direct catalysts or mentions regarding gold."
+        },
+        "summary": "An analyst who previously predicted a Bitcoin crash suggests that the phase of forced selling in the crypto market has ended."
       }
     }
   ]
