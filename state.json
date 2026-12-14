@@ -38,10 +38,262 @@
   "capital": 10000.0,
   "positions": {},
   "last_processed": {
-    "BTC": "1797228000"
+    "BTC": "1797228300"
   },
   "trades": [],
   "version": 2,
-  "processed_news": [],
-  "news_analysis": []
+  "processed_news": [
+    "be5f986339538b10806e768cc6bfb21a4aeedbdadc6a10ebc5077385d1dcca7a",
+    "ccb2d8817082ecd59273ad975ef06b04de3e16fe1e7a94d7164a24bd3dcf91f2",
+    "8f880a4b0ce3da6ea4e4679b0a820535dbeaecf8aa5e5b77f76a6a2aa92f9d3c",
+    "0c593228db08263b689b68211353ec2d21ab7f0b0f8126c3c6ab81d6011b0879",
+    "8db6748a78497a43dc30e9bb79c965589fa7ff1044bf38a39d4eebacc35dd5e0",
+    "4317a30035b72015097b0e376c958bdeb28e96f4ef2befdd9e4bd4848d82f3ab",
+    "cf2c2ee902d6a1f3a18d30b5b766f473726b4050a52c5bfbf8a87c5536b5c769",
+    "9db2c31472cec87ca3b6080e81a193bd1ecbe7833f841360b4c7bbb5cc6efcfe",
+    "da5719da08264c73aeeaadd2c2032da8cf6a5ec75b896bd45ec27d9948db98dc",
+    "b5229bdee76b6c7ec4df4949d8c5dba0ab027a9170575377a6410817ba82700e"
+  ],
+  "news_analysis": [
+    {
+      "id": "be5f986339538b10806e768cc6bfb21a4aeedbdadc6a10ebc5077385d1dcca7a",
+      "title": "Bitcoin's 'SHRINCS' quantum plan could actually shrink wallet security, one crypto CEO warns",
+      "url": "https://www.coindesk.com/tech/2026/12/14/bitcoin-s-shrincs-quantum-plan-could-actually-shrink-wallet-security-one-crypto-ceo-warns",
+      "published": "Mon, 14 Dec 2026 05:16:13 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:05.787421+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "medium",
+        "btc": {
+          "bias": "bearish",
+          "confidence": 55,
+          "reason": "Concerns over quantum security vulnerabilities could weigh on sentiment, though it is speculative."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "Crypto-specific technical news has no direct impact on gold markets."
+        },
+        "summary": "A crypto CEO warns that Bitcoin's proposed 'SHRINCS' quantum plan could potentially weaken wallet security."
+      }
+    },
+    {
+      "id": "cf2c2ee902d6a1f3a18d30b5b766f473726b4050a52c5bfbf8a87c5536b5c769",
+      "title": "Kalshi asks SCOTUS not to step in yet: State of Crypto",
+      "url": "https://www.coindesk.com/policy/2026/12/13/kalshi-asks-scotus-not-to-step-in-yet-state-of-crypto",
+      "published": "Sun, 13 Dec 2026 19:30:00 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:07.827995+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "low",
+        "btc": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "Legal proceedings regarding prediction markets have indirect and uncertain impacts on broader crypto adoption."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "US regulatory and legal news for prediction markets has no direct link to gold markets."
+        },
+        "summary": "Kalshi files a request asking the Supreme Court not to intervene yet in ongoing state-level crypto and prediction market legal disputes."
+      }
+    },
+    {
+      "id": "da5719da08264c73aeeaadd2c2032da8cf6a5ec75b896bd45ec27d9948db98dc",
+      "title": "Blockchain-based bank N3XT bets on full-reserve banking as AI threatens to speed up bank runs",
+      "url": "https://www.coindesk.com/business/2026/12/13/blockchain-based-bank-n3xt-bets-on-full-reserve-banking-as-ai-threatens-to-speed-up-bank-runs",
+      "published": "Sun, 13 Dec 2026 17:56:09 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:09.747434+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "low",
+        "btc": {
+          "bias": "neutral",
+          "confidence": 40,
+          "reason": "Discussion of blockchain banking and systemic risks highlights adoption themes, but lacks direct near-term catalysts for BTC price action."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 40,
+          "reason": "Concerns over bank runs and full-reserve banking indirectly underscore safe-haven dynamics, but the focus is heavily on blockchain technology rather than traditional safe havens."
+        },
+        "summary": "Blockchain-based bank N3XT is implementing full-reserve banking amid growing concerns that AI could accelerate traditional bank runs."
+      }
+    },
+    {
+      "id": "b5229bdee76b6c7ec4df4949d8c5dba0ab027a9170575377a6410817ba82700e",
+      "title": "Bitcoin\u2019s security scare raises a question for Wall Street\u2019s tokenized stocks",
+      "url": "https://www.coindesk.com/tokenization/2026/12/13/bitcoin-s-security-scare-raises-a-question-for-wall-street-s-tokenized-stocks",
+      "published": "Sun, 13 Dec 2026 17:32:11 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:11.679680+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "medium",
+        "btc": {
+          "bias": "bearish",
+          "confidence": 55,
+          "reason": "A security scare concerning Bitcoin network or infrastructure can negatively impact sentiment, particularly regarding institutional adoption like tokenized stocks."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "The security scare is specific to Bitcoin and crypto infrastructure, with no direct or immediate impact mentioned on traditional safe-haven gold."
+        },
+        "summary": "A Bitcoin security scare prompts questions regarding the reliability and security of Wall Street's tokenized stocks."
+      }
+    },
+    {
+      "id": "0c593228db08263b689b68211353ec2d21ab7f0b0f8126c3c6ab81d6011b0879",
+      "title": "Rare bitcoin collectibles linked to $30 million in transfers amid quantum debate",
+      "url": "https://www.coindesk.com/tech/2026/12/13/rare-bitcoin-collectibles-linked-to-usd30-million-in-transfers-amid-quantum-debate",
+      "published": "Sun, 13 Dec 2026 15:31:17 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:13.792334+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "medium",
+        "btc": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "Large transfers linked to rare collectibles highlight ongoing niche activity, but the quantum debate mention introduces speculative technological risks without a clear near-term price catalyst."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 80,
+          "reason": "The news is specific to Bitcoin blockchain collectibles and quantum computing discussions, having no direct fundamental impact on traditional gold markets."
+        },
+        "summary": "Rare bitcoin collectibles have been linked to $30 million in transfers amid ongoing debates regarding quantum computing risks to the network."
+      }
+    },
+    {
+      "id": "4317a30035b72015097b0e376c958bdeb28e96f4ef2befdd9e4bd4848d82f3ab",
+      "title": "Ethereum's 25-day staking wait has flipped from getting in to getting out",
+      "url": "https://www.coindesk.com/tech/2026/12/13/ethereum-s-25-day-staking-wait-has-flipped-from-getting-in-to-getting-out",
+      "published": "Sun, 13 Dec 2026 15:29:42 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:15.483127+00:00",
+      "analysis": {
+        "relevant": false,
+        "credibility": "medium",
+        "importance": "low",
+        "btc": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "The news is specifically about Ethereum staking dynamics and does not directly impact Bitcoin's fundamental outlook."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "Crypto-specific staking mechanics for Ethereum have no direct correlation or impact on traditional safe-haven assets like gold."
+        },
+        "summary": "Ethereum's staking queue dynamics have shifted, showing a longer wait time for withdrawals compared to deposits."
+      }
+    },
+    {
+      "id": "9db2c31472cec87ca3b6080e81a193bd1ecbe7833f841360b4c7bbb5cc6efcfe",
+      "title": "Bitcoin staking pioneer Babylon sees deposits plunge 92% in 17 days as Kraken exits",
+      "url": "https://www.coindesk.com/business/2026/12/12/bitcoin-staking-pioneer-babylon-sees-deposits-plunge-92-in-17-days-as-kraken-exits",
+      "published": "Sat, 12 Dec 2026 18:55:27 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:17.361998+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "medium",
+        "btc": {
+          "bias": "bearish",
+          "confidence": 60,
+          "reason": "A 92% plunge in deposits over 17 days for a major staking pioneer like Babylon, alongside Kraken's exit, indicates a sharp drop in capital retention and investor confidence within the Bitcoin DeFi ecosystem."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "This is a crypto-specific structural development involving Bitcoin staking infrastructure and has no direct correlation or fundamental impact on the traditional gold market."
+        },
+        "summary": "Bitcoin staking pioneer Babylon experienced a 92% drop in deposits over 17 days following Kraken's exit from the platform, reflecting a significant capital outflow in the sector."
+      }
+    },
+    {
+      "id": "8f880a4b0ce3da6ea4e4679b0a820535dbeaecf8aa5e5b77f76a6a2aa92f9d3c",
+      "title": "A bitcoin miner scoops up $1.1 million in misplaced BTC after apparent transfer error",
+      "url": "https://www.coindesk.com/business/2026/12/12/a-bitcoin-miner-scoops-up-usd1-1-million-in-misplaced-btc-after-apparent-transfer-error",
+      "published": "Sat, 12 Dec 2026 17:43:48 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:19.263520+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "low",
+        "btc": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "An isolated transfer error and miner windfall is an idiosyncratic event with no fundamental impact on Bitcoin's network value or macro price direction."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 90,
+          "reason": "Crypto-specific transaction mishaps have no direct connection to or impact on the gold market."
+        },
+        "summary": "A bitcoin miner acquired $1.1 million worth of misplaced Bitcoin following an apparent transfer error."
+      }
+    },
+    {
+      "id": "ccb2d8817082ecd59273ad975ef06b04de3e16fe1e7a94d7164a24bd3dcf91f2",
+      "title": "DeFi protocol collected $2.68 million in fees as a hack wiped out $9.9 million in its deposits",
+      "url": "https://www.coindesk.com/business/2026/12/12/defi-protocol-collected-usd2-68-million-in-fees-as-a-hack-wiped-out-usd9-9-million-in-its-deposits",
+      "published": "Sat, 12 Dec 2026 17:16:39 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:21.565774+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "low",
+        "btc": {
+          "bias": "bearish",
+          "confidence": 55,
+          "reason": "A significant DeFi protocol hack resulting in millions lost can create negative sentiment around crypto security, potentially weighing on BTC."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 90,
+          "reason": "Crypto-specific hacks and protocol fees have no direct fundamental impact on traditional safe-haven assets like gold."
+        },
+        "summary": "A DeFi protocol collected $2.68 million in fees while suffering a hack that wiped out $9.9 million in deposits."
+      }
+    },
+    {
+      "id": "8db6748a78497a43dc30e9bb79c965589fa7ff1044bf38a39d4eebacc35dd5e0",
+      "title": "Australian crypto app Bamboo freezes withdrawals, leaving $18.5 million of customer funds in limbo",
+      "url": "https://www.coindesk.com/business/2026/12/12/australian-crypto-app-bamboo-freezes-withdrawals-leaving-usd18-5-million-of-customer-funds-in-limbo",
+      "published": "Sat, 12 Dec 2026 16:55:48 +0000",
+      "source": "crypto",
+      "analyzed_at": "2026-12-14T06:11:23.512421+00:00",
+      "analysis": {
+        "relevant": true,
+        "credibility": "medium",
+        "importance": "medium",
+        "btc": {
+          "bias": "bearish",
+          "confidence": 65,
+          "reason": "Australian crypto app Bamboo freezing withdrawals and trapping customer funds damages retail sentiment and increases regulatory scrutiny on crypto platforms."
+        },
+        "gold": {
+          "bias": "neutral",
+          "confidence": 50,
+          "reason": "An isolated exchange freeze in Australia is unlikely to have a direct or measurable impact on gold markets."
+        },
+        "summary": "Australian cryptocurrency application Bamboo has frozen withdrawals, trapping $18.5 million in customer funds."
+      }
+    }
+  ]
 }
