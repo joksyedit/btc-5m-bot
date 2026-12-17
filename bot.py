@@ -231,7 +231,7 @@ def side_from_ema(candles):
     if closes[-1] < ema[-1]:
         return "SHORT"
     return None
-    def recent_news(state):
+        def recent_news(state):
     cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
     valid = []
     for item in state.get("news_analysis", []):
