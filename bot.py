@@ -238,11 +238,8 @@ def side_from_ema(candles):
     ema = calc_ema(closes, 5)
     if not ema:
         return None
-    if closes[-1] > ema[-1] and closes[-2] <= ema[-2] if len(ema) > 1 else False:
-        return "LONG"
-    if closes[-1] < ema[-1] and closes[-2] >= ema[-2] if len(ema) > 1 else False:
-        return "SHORT"
-    # Agar abhi cross nahi, par price EMA ke upar / neeche hai to bhi side batao
+    if len(ema) < 2:
+        return None
     if closes[-1] > ema[-1]:
         return "LONG"
     if closes[-1] < ema[-1]:
