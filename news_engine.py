@@ -97,18 +97,21 @@ def get_news_bias(decisions, asset):
             continue
         if analysis.get("credibility") not in ("high", "medium"):
             continue
+        # Sirf BADI News - Importance HIGH + Confidence 80+
+        if analysis.get("importance") != "high":
+            continue
         d = analysis.get(key, {})
         bias = d.get("bias")
         try:
             conf = int(d.get("confidence", 0))
         except Exception:
             continue
-        if bias not in ("bullish", "bearish", "neutral"):
+        if bias not in ("bullish", "bearish"):
             continue
-        if conf < 60:
+        if conf < 80:
             continue
         rel.append({"bias": bias, "confidence": conf, "reason": d.get("reason", ""), "title": item.get("title", ""), "url": item.get("url", "")})
     if not rel:
-        return {"bias": "neutral", "confidence": 0, "reason": "No qualifying news"}
+        return None
     rel.sort(key=lambda x: x["confidence"], reverse=True)
     return rel[0]
