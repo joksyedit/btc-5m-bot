@@ -231,7 +231,7 @@ def side_from_ema(candles):
     if closes[-1] < ema[-1]:
         return "SHORT"
     return None
-     def decide_entry_type(live_candle, news_ok):
+    def decide_entry_type(live_candle, news_ok):
     body = abs(live_candle["close"] - live_candle["open"])
     total = live_candle["high"] - live_candle["low"]
     strong = False
@@ -548,3 +548,4 @@ def main():
             save_state(state)
 if __name__ == "__main__":
     main()
+     
