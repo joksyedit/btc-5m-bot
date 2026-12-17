@@ -231,16 +231,7 @@ def side_from_ema(candles):
     if closes[-1] < ema[-1]:
         return "SHORT"
     return None
-    def decide_entry_type(live_candle, news_ok):
-    body = abs(live_candle["close"] - live_candle["open"])
-    total = live_candle["high"] - live_candle["low"]
-    strong = False
-    if total > 0 and body / total > 0.6:
-        strong = True
-    if strong and news_ok:
-        return "INSTANT"
-    return "CLOSE_WAIT"
-def recent_news(state):
+    def recent_news(state):
     cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
     valid = []
     for item in state.get("news_analysis", []):
@@ -331,7 +322,7 @@ def nifty_trade(state):
             exp = "bullish" if side == "LONG" else "bearish"
             if news["bias"] != exp:
                 return
-        entry_type = decide_entry_type(live, news_ok)
+        entry_type = "INSTANT" if live["high"] > live["low"] and abs(live["close"] - live["open"]) / (live["high"] - live["low"]) > 0.6 and news_ok else "CLOSE_WAIT"
         if entry_type == "CLOSE_WAIT":
             if side == "LONG" and not (prev["close"] > ema_val):
                 return
@@ -446,7 +437,7 @@ def process_market(state, market, symbol):
             exp = "bullish" if side == "LONG" else "bearish"
             if news["bias"] != exp:
                 return
-        entry_type = decide_entry_type(live, True)
+        entry_type = "INSTANT" if live["high"] > live["low"] and abs(live["close"] - live["open"]) / (live["high"] - live["low"]) > 0.6 else "CLOSE_WAIT"
         if entry_type == "CLOSE_WAIT":
             if side == "LONG" and not (prev["close"] > ema_val):
                 return
@@ -548,4 +539,4 @@ def main():
             save_state(state)
 if __name__ == "__main__":
     main()
-     
+    
