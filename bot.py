@@ -7,155 +7,97 @@ import matplotlib.pyplot as plt
 from news_engine import scan_and_analyze, get_news_bias
 ROOT = Path(__file__).resolve().parent
 STATE_FILE = ROOT / "state.json"
-BASE_URL = "https://api.india.delta.exchange"
-CAPITAL = 10000.0
-RISK_PERCENT = 1.0
-TP1_R = 1.2
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
-NEWS_MAX_AGE_HOURS = 6
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger("HumanBot")
-SESSION = requests.Session()
-SESSION.headers.update({"Accept": "application/json", "User-Agent": "HumanPaperBot/2.0"})
+BASE = "https://api.india.delta.exchange"
+CAP = 10000.0
+TOK = os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHAT = os.getenv("TELEGRAM_CHAT_ID", "")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+log = logging.getLogger("Bot")
+S = requests.Session()
+S.headers.update({"User-Agent": "HumanPaperBot/2.0"})
 def N(x):
     try:
         return str(int(float(x)))
     except Exception:
         return "0"
-def default_state():
-    return {"capital": CAPITAL, "positions": {}, "last_processed": {}, "trades": [], "processed_news": [], "news_analysis": [], "version": 4, "nifty_open": {}, "nifty_done": [], "cool": {}, "nifty_report_sent_today": "", "crypto_report_sent_today": ""}
-def load_state():
+def DS():
+    return {"capital": CAP, "pos": {}, "lp": {}, "tr": [], "pn": [], "na": [], "no": {}, "nd": [], "nr": "", "cr": ""}
+def LS():
     if not STATE_FILE.exists():
-        return default_state()
+        return DS()
     try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        d = json.load(open(STATE_FILE))
+        o = DS()
+        o.update(d)
+        return o
     except Exception:
-        return default_state()
-    if not isinstance(data, dict):
-        return default_state()
-    d = default_state()
-    for k, v in data.items():
-        d[k] = v
-    for k in ["positions", "last_processed", "trades", "processed_news", "news_analysis", "nifty_open", "nifty_done", "cool"]:
-        if k not in d or not isinstance(d[k], (dict, list)):
-            d[k] = default_state()[k]
-    for k in list(d["positions"].keys()):
-        v = d["positions"][k]
-        if not isinstance(v, dict) or "entry" not in v or "sl" not in v:
-            del d["positions"][k]
-    return d
-def save_state(state):
-    tmp = STATE_FILE.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2)
-    os.replace(tmp, STATE_FILE)
-def telegram(message):
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        return False
+        return DS()
+def SV(st):
+    open(STATE_FILE, "w").write(json.dumps(st, indent=2))
+def TG(m):
     try:
-        r = SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage", json={"chat_id": TELEGRAM_CHAT_ID, "text": message}, timeout=20)
-        return bool(r.json().get("ok"))
+        return S.post(f"https://api.telegram.org/bot{TOK}/sendMessage", json={"chat_id": CHAT, "text": m}, timeout=20).json().get("ok")
     except Exception:
         return False
-def telegram_photo(path, caption):
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        return False
+def TP(p, c):
     try:
-        with open(path, "rb") as f:
-            r = SESSION.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto", data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption}, files={"photo": f}, timeout=30)
-        return bool(r.json().get("ok"))
-    except Exception as e:
-        log.warning("Photo fail %s", e)
+        with open(p, "rb") as f:
+            return S.post(f"https://api.telegram.org/bot{TOK}/sendPhoto", data={"chat_id": CHAT, "caption": c}, files={"photo": f}, timeout=30).json().get("ok")
+    except Exception:
         return False
-      def get_candles(symbol, resolution="5m", count=150):
+def EMA(v, n=5):
+    if len(v) < n:
+        return []
+    m = 2 / (n + 1)
+    r = [sum(v[:n]) / n]
+    for x in v[n:]:
+        r.append((x - r[-1]) * m + r[-1])
+    return r
+def GC(sym, res="5m", cnt=150):
     now = int(datetime.now(timezone.utc).timestamp())
-    intervals = {"5m": 300, "1h": 3600, "4h": 14400}
-    interval = intervals.get(resolution, 300)
-    start = now - interval * (count + 5)
-    r = SESSION.get(f"{BASE_URL}/v2/history/candles", params={"resolution": resolution, "symbol": symbol, "start": start, "end": now}, timeout=20)
-    r.raise_for_status()
-    payload = r.json()
-    if not payload.get("success"):
-        raise RuntimeError(f"Delta API error: {payload}")
-    candles = []
-    for row in payload.get("result", []):
-        candles.append({"time": int(row["time"]), "open": float(row["open"]), "high": float(row["high"]), "low": float(row["low"]), "close": float(row["close"]), "volume": float(row.get("volume", 0))})
-    candles.sort(key=lambda x: x["time"])
-    current_bucket = now - (now % interval)
-    candles = [c for c in candles if c["time"] + interval <= current_bucket]
-    return candles[-count:]
-def get_live_candles_delta(symbol, count=60):
-    now = int(datetime.now(timezone.utc).timestamp())
-    interval = 300
-    start = now - interval * (count + 5)
-    r = SESSION.get(f"{BASE_URL}/v2/history/candles", params={"resolution": "5m", "symbol": symbol, "start": start, "end": now}, timeout=20)
-    r.raise_for_status()
-    payload = r.json()
-    candles = []
-    for row in payload.get("result", []):
-        candles.append({"time": int(row["time"]), "open": float(row["open"]), "high": float(row["high"]), "low": float(row["low"]), "close": float(row["close"]), "volume": float(row.get("volume", 0))})
-    candles.sort(key=lambda x: x["time"])
-    return candles[-count:]
-def gj_yahoo(sym, interval, range_):
+    iv = {"5m": 300, "1h": 3600, "4h": 14400}[res]
+    st = now - iv * (cnt + 5)
+    d = S.get(f"{BASE}/v2/history/candles", params={"resolution": res, "symbol": sym, "start": st, "end": now}, timeout=20).json()
+    cs = [{"time": int(x["time"]), "open": float(x["open"]), "high": float(x["high"]), "low": float(x["low"]), "close": float(x["close"]), "volume": float(x.get("volume", 0))} for x in d.get("result", [])]
+    cs.sort(key=lambda x: x["time"])
+    cb = now - (now % iv)
+    return [c for c in cs if c["time"] + iv <= cb][-cnt:]
+def YH(sym, interval, rng):
     try:
-        url = "https://query1.finance.yahoo.com/v8/finance/chart/" + sym + "?range=" + range_ + "&interval=" + interval
-        r = SESSION.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
-        d = r.json()
-        res = d["chart"]["result"][0]
-        ts = res["timestamp"]
-        q = res["indicators"]["quote"][0]
-        out = []
-        for i in range(len(ts)):
-            if q["close"][i] is None:
-                continue
-            out.append({"time": int(ts[i]), "open": float(q["open"][i]), "high": float(q["high"][i]), "low": float(q["low"][i]), "close": float(q["close"][i]), "volume": float(q["volume"][i] or 0)})
-        return out
+        d = S.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={rng}&interval={interval}", headers={"User-Agent": "Mozilla/5.0"}, timeout=15).json()
+        r = d["chart"]["result"][0]
+        q = r["indicators"]["quote"][0]
+        return [{"time": int(r["timestamp"][i]), "open": float(q["open"][i]), "high": float(q["high"][i]), "low": float(q["low"][i]), "close": float(q["close"][i]), "volume": float(q["volume"][i] or 0)} for i in range(len(r["timestamp"])) if q["close"][i] is not None]
     except Exception:
         return []
-def get_nifty_live_premium(strike, opt_type):
+def PREM(strike, typ):
     try:
         s = requests.Session()
-        s.headers.update({"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Accept-Language": "en-US,en;q=0.9"})
+        s.headers.update({"User-Agent": "Mozilla/5.0"})
         s.get("https://www.nseindia.com", timeout=10)
-        r = s.get("https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY", timeout=15)
-        d = r.json()
+        d = s.get("https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY", timeout=15).json()
         for row in d["records"]["data"]:
-            if row.get("strikePrice") == strike:
-                side = row.get(opt_type)
-                if side:
-                    return float(side["lastPrice"]), float(side.get("impliedVolatility", 0)), int(side.get("openInterest", 0))
+            if row.get("strikePrice") == strike and row.get(typ):
+                return float(row[typ]["lastPrice"]), float(row[typ].get("impliedVolatility", 0)), int(row[typ].get("openInterest", 0))
         return None, 0, 0
-    except Exception as e:
-        log.warning("NIFTY Premium Error %s", e)
+    except Exception:
         return None, 0, 0
-def calc_ema(values, period=5):
-    if len(values) < period:
-        return []
-    mult = 2 / (period + 1)
-    res = [sum(values[:period]) / period]
-    for price in values[period:]:
-        res.append((price - res[-1]) * mult + res[-1])
-    return res
-def draw_chart(candles, entry, sl, tp1, title, path):
-    data = candles[-48:]
+def CHART(cs, en, sl, tp, title, path):
+    data = cs[-48:]
     if len(data) < 10:
         return False
     try:
         fig, ax = plt.subplots(figsize=(10, 5))
         for i, c in enumerate(data):
-            color = "green" if c["close"] >= c["open"] else "red"
-            ax.plot([i, i], [c["low"], c["high"]], color=color, linewidth=1)
-            ax.plot([i, i], [c["open"], c["close"]], color=color, linewidth=3)
-        closes = [c["close"] for c in data]
-        ema = calc_ema(closes, 5)
-        if ema:
-            offset = len(closes) - len(ema)
-            ax.plot(range(offset, len(closes)), ema, color="blue", linewidth=1, label="EMA5")
-        ax.axhline(entry, color="green", linestyle="--", linewidth=1, label=f"Entry {entry:.2f}")
-        ax.axhline(sl, color="red", linestyle="--", linewidth=1, label=f"SL {sl:.2f}")
-        ax.axhline(tp1, color="blue", linestyle="--", linewidth=1, label=f"TP1 {tp1:.2f}")
+            col = "green" if c["close"] >= c["open"] else "red"
+            ax.plot([i, i], [c["low"], c["high"]], color=col, linewidth=1)
+            ax.plot([i, i], [c["open"], c["close"]], color=col, linewidth=3)
+        em = EMA([c["close"] for c in data], 5)
+        if em:
+            ax.plot(range(len(data) - len(em), len(data)), em, color="blue", linewidth=1, label="EMA5")
+        ax.axhline(en, color="green", linestyle="--", label=f"Entry {en:.2f}")
+        ax.axhline(sl, color="red", linestyle="--", label=f"SL {sl:.2f}")
+        ax.axhline(tp, color="blue", linestyle="--", label=f"TP1 {tp:.2f}")
         ax.set_title(title)
         ax.legend(fontsize=7)
         ax.grid(True, alpha=0.3)
@@ -163,379 +105,263 @@ def draw_chart(candles, entry, sl, tp1, title, path):
         plt.savefig(path, dpi=120)
         plt.close(fig)
         return True
-    except Exception as e:
-        log.warning("Chart fail %s", e)
+    except Exception:
         return False
-def candle_name(c):
-    body = abs(c["close"] - c["open"])
-    rng = c["high"] - c["low"]
-    if rng <= 0:
-        return "Doji"
-    if body / rng < 0.2:
-        return "Doji"
-    if body / rng > 0.6:
-        if c["close"] > c["open"]:
-            return "Strong Green"
-        else:
-            return "Strong Red"
-    upper = c["high"] - max(c["open"], c["close"])
-    lower = min(c["open"], c["close"]) - c["low"]
-    if lower > body * 2 and upper < body:
-        return "Hammer"
-    if upper > body * 2 and lower < body:
-        return "Shooting Star"
-    return "Normal"
-def pattern_name(candles):
-    if len(candles) < 10:
-        return "No Pattern"
-    last = candles[-1]
-    prev = candles[-2]
-    if last["close"] > prev["open"] and last["open"] < prev["close"] and prev["close"] < prev["open"] and last["close"] > last["open"]:
-        return "Bullish Engulfing"
-    if last["close"] < prev["open"] and last["open"] > prev["close"] and prev["close"] > prev["open"] and last["close"] < last["open"]:
-        return "Bearish Engulfing"
-    highs = [c["high"] for c in candles[-20:]]
-    lows = [c["low"] for c in candles[-20:]]
-    if max(highs) - min(lows) == 0:
-        return "No Pattern"
-    if highs[-1] > max(highs[:-1]) * 0.999 and lows[-1] > min(lows):
-        return "Breakout Up"
-    if lows[-1] < min(lows[:-1]) * 1.001 and highs[-1] < max(highs):
-        return "Breakdown Down"
-    return "Range / Flag"
-def analyze_4h(candles):
-    if len(candles) < 20:
-        return {"trend": "NEUTRAL", "support": 0, "resistance": 0, "candle": "-", "pattern": "-"}
-    closes = [c["close"] for c in candles]
-    ema = calc_ema(closes, 20)
-    trend = "NEUTRAL"
-    if ema:
-        if closes[-1] > ema[-1]:
-            trend = "UP"
-        elif closes[-1] < ema[-1]:
-            trend = "DOWN"
-    support = min(c["low"] for c in candles[-20:])
-    resistance = max(c["high"] for c in candles[-20:])
-    return {"trend": trend, "support": support, "resistance": resistance, "candle": candle_name(candles[-1]), "pattern": pattern_name(candles)}
-def side_from_ema(candles):
-    if len(candles) < 10:
+def A4(cs):
+    if len(cs) < 20:
+        return "NEUTRAL", 0, 0, "-", "-"
+    cl = [c["close"] for c in cs]
+    em = EMA(cl, 20)
+    tr = "UP" if em and cl[-1] > em[-1] else ("DOWN" if em and cl[-1] < em[-1] else "NEUTRAL")
+    sup = min(c["low"] for c in cs[-20:])
+    res = max(c["high"] for c in cs[-20:])
+    last = cs[-1]
+    body = abs(last["close"] - last["open"])
+    rng = last["high"] - last["low"]
+    cn = "Doji" if rng <= 0 or body / rng < 0.2 else ("Strong Green" if body / rng > 0.6 and last["close"] > last["open"] else ("Strong Red" if body / rng > 0.6 else "Normal"))
+    return tr, sup, res, cn, "Range"
+def SIDE(cs):
+    if len(cs) < 10:
         return None
-    closes = [c["close"] for c in candles]
-    ema = calc_ema(closes, 5)
-    if not ema:
+    em = EMA([c["close"] for c in cs], 5)
+    if not em:
         return None
-    if len(ema) < 2:
-        return None
-    if closes[-1] > ema[-1]:
-        return "LONG"
-    if closes[-1] < ema[-1]:
-        return "SHORT"
-    return None
-def recent_news(state):
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
-    valid = []
-    for item in state.get("news_analysis", []):
+    return "LONG" if cs[-1]["close"] > em[-1] else ("SHORT" if cs[-1]["close"] < em[-1] else None)
+def NB(st, asset):
+    cut = datetime.now(timezone.utc) - timedelta(hours=6)
+    v = []
+    for it in st.get("na", []):
         try:
-            at = datetime.fromisoformat(item["analyzed_at"].replace("Z", "+00:00"))
-            if at < cutoff:
-                continue
-            valid.append(item)
+            if datetime.fromisoformat(it["analyzed_at"].replace("Z", "+00:00")) >= cut:
+                v.append(it)
         except Exception:
-            continue
-    return valid
-def hybrid_news_bias(state, asset):
-    return get_news_bias(recent_news(state), asset)
-def calc_qty(capital, entry, sl):
-    risk_amt = capital * RISK_PERCENT / 100
-    risk_unit = abs(entry - sl)
-    if risk_unit <= 0:
-        return 0.0
-    qty = risk_amt / risk_unit
-    max_q = capital / entry if entry > 0 else 0
-    return max(0.0, min(qty, max_q))
-def nifty_trade(state):
+            pass
+    return get_news_bias(v, asset)
+    def NFT(st):
     try:
         now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
         hr, mi = now.hour, now.minute
-        is_open = bool(state.get("nifty_open"))
+        is_open = bool(st.get("no"))
         if not is_open:
             if hr < 9 or (hr == 9 and mi < 15) or hr > 15 or (hr == 15 and mi >= 30):
                 return
-        candles_5m = gj_yahoo("^NSEI", "5m", "5d")
-        candles_1h = gj_yahoo("^NSEI", "60m", "1mo")
-        candles_4h = gj_yahoo("^NSEI", "60m", "3mo")
-        if len(candles_5m) < 50 or len(candles_1h) < 10:
+        c5 = YH("^NSEI", "5m", "5d")
+        c1 = YH("^NSEI", "60m", "1mo")
+        c4 = YH("^NSEI", "60m", "3mo")
+        if len(c5) < 50 or len(c1) < 10:
             return
-        a4 = analyze_4h(candles_4h)
-        closes_5 = [c["close"] for c in candles_5m]
-        ema_5 = calc_ema(closes_5, 5)
-        if not ema_5:
+        tr4, sup, res, cn, pat = A4(c4)
+        em5 = EMA([c["close"] for c in c5], 5)
+        if not em5:
             return
-        ema_val = ema_5[-1]
-        live = candles_5m[-1]
-        prev = candles_5m[-2]
+        emv = em5[-1]
+        live = c5[-1]
+        prev = c5[-2]
         p5 = live["close"]
         if is_open:
-            t = state["nifty_open"]
+            t = st["no"]
             side = t.get("side", "LONG")
-            en = t.get("en", p5)
             prem = t.get("prem", 100)
-            strike = t.get("strike", int(round(en / 50) * 50))
-            cur_live, _, _ = get_nifty_live_premium(strike, "CE" if side == "LONG" else "PE")
-            cur_prem = cur_live if (cur_live is not None and cur_live > 0) else prem
-            if cur_prem <= t.get("sl_prem", prem - 25):
-                pnl = (cur_prem - prem) * 75
-                state["nifty_done"].append({"c": "NIFTY", "s": side, "p": pnl, "r": "Premium SL kata", "en": en, "ex": p5, "opt": t.get("opt", "")})
-                state["nifty_open"] = {}
-                save_state(state)
-                telegram(f"TRADE CLOSE NIFTY {t.get('opt','')}\nEntry Premium LIVE {N(prem)} Exit Premium LIVE {N(cur_prem)}\nNifty Exit {N(p5)}\nP&L {N(pnl)}")
+            strike = t.get("strike", int(round(t.get("en", p5) / 50) * 50))
+            cur, _, _ = PREM(strike, "CE" if side == "LONG" else "PE")
+            cur = cur if cur is not None and cur > 0 else prem
+            if cur <= t.get("sl_prem", prem - 25):
+                pnl = (cur - prem) * 75
+                st["nd"].append({"p": pnl})
+                st["no"] = {}
+                SV(st)
+                TG(f"TRADE CLOSE NIFTY {t.get('opt','')}\nEntry Premium LIVE {N(prem)} Exit Premium LIVE {N(cur)}\nP&L {N(pnl)}")
                 return
-            if t.get("trail", 0) == 0 and cur_prem >= t.get("tp1_prem", prem + 30):
+            if t.get("trail", 0) == 0 and cur >= t.get("tp1_prem", prem + 30):
                 t["trail"] = 1
                 t["sl_prem"] = prem
-                state["nifty_open"] = t
-                save_state(state)
-                telegram(f"TP1 HIT NIFTY {t.get('opt','')}\nPremium LIVE {N(cur_prem)}\nSL ab Entry Premium {N(prem)} pe. Risk Free")
+                st["no"] = t
+                SV(st)
+                TG(f"TP1 HIT NIFTY {t.get('opt','')}\nPremium LIVE {N(cur)}\nSL ab Entry Premium {N(prem)} pe. Risk Free")
                 return
             if hr == 15 and mi >= 30:
-                pnl = (cur_prem - prem) * 75
-                state["nifty_done"].append({"c": "NIFTY", "s": side, "p": pnl, "r": "Market band", "en": en, "ex": p5, "opt": t.get("opt", "")})
-                state["nifty_open"] = {}
-                save_state(state)
-                telegram(f"TRADE CLOSE NIFTY {t.get('opt','')} - MARKET BAND\nExit Premium LIVE {N(cur_prem)}\nP&L {N(pnl)}")
+                pnl = (cur - prem) * 75
+                st["nd"].append({"p": pnl})
+                st["no"] = {}
+                SV(st)
+                TG(f"TRADE CLOSE NIFTY {t.get('opt','')} - MARKET BAND\nExit Premium LIVE {N(cur)}\nP&L {N(pnl)}")
                 return
             return
-        news = hybrid_news_bias(state, "BTC")
-        news_ok = True
-        side_1h = side_from_ema(candles_1h)
-        side_5m = None
-        if p5 > ema_val and prev["close"] <= ema_val:
-            side_5m = "LONG"
-        if p5 < ema_val and prev["close"] >= ema_val:
-            side_5m = "SHORT"
-        if side_5m is None:
+        news = NB(st, "BTC")
+        s1 = SIDE(c1)
+        s5 = None
+        if p5 > emv and prev["close"] <= emv:
+            s5 = "LONG"
+        if p5 < emv and prev["close"] >= emv:
+            s5 = "SHORT"
+        if s5 is None or s1 != s5:
             return
-        if side_1h != side_5m:
-            return
-        side = side_5m
+        side = s5
         if news:
             exp = "bullish" if side == "LONG" else "bearish"
             if news["bias"] != exp:
                 return
-        entry_type = "INSTANT" if live["high"] > live["low"] and abs(live["close"] - live["open"]) / (live["high"] - live["low"]) > 0.6 and news_ok else "CLOSE_WAIT"
-        if entry_type == "CLOSE_WAIT":
-            if side == "LONG" and not (prev["close"] > ema_val):
+        et = "INSTANT" if live["high"] > live["low"] and abs(live["close"] - live["open"]) / (live["high"] - live["low"]) > 0.6 else "CLOSE_WAIT"
+        if et == "CLOSE_WAIT":
+            if side == "LONG" and not (prev["close"] > emv):
                 return
-            if side == "SHORT" and not (prev["close"] < ema_val):
+            if side == "SHORT" and not (prev["close"] < emv):
                 return
-        if side == "LONG":
-            sl = prev["low"]
-            if sl >= p5:
-                sl = p5 * 0.998
-        else:
-            sl = prev["high"]
-            if sl <= p5:
-                sl = p5 * 1.002
+        sl = prev["low"] if side == "LONG" else prev["high"]
+        if side == "LONG" and sl >= p5:
+            sl = p5 * 0.998
+        if side == "SHORT" and sl <= p5:
+            sl = p5 * 1.002
         risk = abs(p5 - sl)
         if risk < p5 * 0.001:
             risk = p5 * 0.001
             sl = p5 - risk if side == "LONG" else p5 + risk
         strike = int(round(p5 / 50) * 50)
         opt = str(strike) + " CE" if side == "LONG" else str(strike) + " PE"
-        prem_live, iv_live, oi_live = get_nifty_live_premium(strike, "CE" if side == "LONG" else "PE")
-        if prem_live is None or prem_live <= 0:
-            log.info("NIFTY Live Premium nahi mila, Entry nahi li")
+        prem, iv, oi = PREM(strike, "CE" if side == "LONG" else "PE")
+        if prem is None or prem <= 0:
             return
-        prem = prem_live
-        sl_prem = prem - risk * 0.5
-        if sl_prem < 5:
-            sl_prem = 5
-        tp1_prem = prem + risk * 0.5
+        slp = max(5, prem - risk * 0.5)
+        tpp = prem + risk * 0.5
         tp1 = p5 + risk if side == "LONG" else p5 - risk
-        fu = prem * 75
-        state["nifty_open"] = {"side": side, "en": p5, "sl": sl, "tp1": tp1, "trail": 0, "fund": fu, "opt": opt, "prem": prem, "tp1_prem": tp1_prem, "strike": strike, "sl_prem": sl_prem, "iv": iv_live, "oi": oi_live, "entry_type": entry_type}
-        save_state(state)
-        chart_path = str(ROOT / "chart_nifty.png")
-        ok_chart = draw_chart(candles_5m, p5, sl, tp1, f"NIFTY 5m - {side} - Entry {p5:.2f}", chart_path)
-        cap = f"ENTRY NIFTY OPTION {side} - {entry_type}\nOPTION: {opt} BUY\nNifty Spot LIVE {N(p5)} Strike {N(strike)}\nPremium LIVE {N(prem)} IV {N(iv_live)}% OI {N(oi_live)}\nSL Premium {N(sl_prem)} TP1 Premium {N(tp1_prem)}\nSL Nifty {N(sl)} TP1 Nifty {N(tp1)}\n1H: {side_1h} 5M: {side_5m}\n4H: Trend {a4['trend']} Support {N(a4['support'])} Resistance {N(a4['resistance'])} Candle {a4['candle']} Pattern {a4['pattern']}\nNews: {'Badi News - ' + news.get('title','') if news else 'Koi Badi News Nahi'}"
-        if ok_chart:
-            telegram_photo(chart_path, cap)
+        st["no"] = {"side": side, "en": p5, "sl": sl, "tp1": tp1, "trail": 0, "opt": opt, "prem": prem, "tp1_prem": tpp, "strike": strike, "sl_prem": slp, "iv": iv, "oi": oi, "entry_type": et}
+        SV(st)
+        ok = CHART(c5, p5, sl, tp1, f"NIFTY 5m - {side}", str(ROOT / "chart_nifty.png"))
+        cap = f"ENTRY NIFTY OPTION {side} - {et}\nOPTION: {opt} BUY\nSpot LIVE {N(p5)} Strike {N(strike)}\nPremium LIVE {N(prem)} IV {N(iv)}% OI {N(oi)}\nSL Prem {N(slp)} TP1 Prem {N(tpp)}\nSL {N(sl)} TP1 {N(tp1)}\n1H: {s1} 5M: {s5}\n4H: Trend {tr4} Support {N(sup)} Resistance {N(res)} Candle {cn} Pattern {pat}\nNews: {'Badi News' if news else 'Koi Badi News Nahi'}"
+        if ok:
+            TP(str(ROOT / "chart_nifty.png"), cap)
         else:
-            telegram(cap)
+            TG(cap)
     except Exception as e:
-        log.exception("Nifty Error %s", e)
-      def process_market(state, market, symbol):
+        log.exception("Nifty %s", e)
+def PROC(st, market, symbol):
     try:
-        candles_closed = get_candles(symbol, "5m", 150)
-        if len(candles_closed) < 50:
+        cc = GC(symbol, "5m", 150)
+        if len(cc) < 50:
             return
-        candles_live = get_live_candles_delta(symbol, 60)
-        if len(candles_live) < 50:
-            candles_live = candles_closed
-        if market in state["positions"]:
-            pos = state["positions"][market]
-            latest = candles_closed[-1]
+        if market in st["pos"]:
+            pos = st["pos"][market]
+            latest = cc[-1]
             side = pos["side"]
             sl = pos["sl"]
-            entry = pos["entry"]
+            en = pos["entry"]
             tp1 = pos["tp1"]
-            if side == "LONG":
-                if latest["low"] <= sl:
-                    reason = "TRAIL SL HIT - PROFIT BOOK" if pos.get("tp1_hit") else "STOP LOSS HIT"
-                    close_position(state, market, sl, reason, candles_live)
-                    return
-                if not pos.get("tp1_hit") and latest["high"] >= tp1:
+            hit = False
+            if side == "LONG" and latest["low"] <= sl:
+                hit = True
+            if side == "SHORT" and latest["high"] >= sl:
+                hit = True
+            if hit:
+                pnl = (sl - en) * pos["quantity"] if side == "LONG" else (en - sl) * pos["quantity"]
+                st["capital"] += pnl
+                st["tr"].append({"pnl": pnl})
+                del st["pos"][market]
+                TG(f"TRADE CLOSED {market}\nEntry {en:.2f} Exit {sl:.2f}\nP&L {pnl:.2f}\nCapital {st['capital']:.2f}")
+                return
+            if not pos.get("tp1_hit"):
+                if (side == "LONG" and latest["high"] >= tp1) or (side == "SHORT" and latest["low"] <= tp1):
                     pos["tp1_hit"] = True
-                    pos["sl"] = entry
-                    telegram(f"TP1 HIT: {market}\nSL moved to breakeven.")
-                if pos.get("tp1_hit"):
-                    new_sl = latest["low"]
-                    if new_sl > pos["sl"] and new_sl < latest["close"]:
-                        pos["sl"] = new_sl
-            else:
-                if latest["high"] >= sl:
-                    reason = "TRAIL SL HIT - PROFIT BOOK" if pos.get("tp1_hit") else "STOP LOSS HIT"
-                    close_position(state, market, sl, reason, candles_live)
-                    return
-                if not pos.get("tp1_hit") and latest["low"] <= tp1:
-                    pos["tp1_hit"] = True
-                    pos["sl"] = entry
-                    telegram(f"TP1 HIT: {market}\nSL moved to breakeven.")
-                if pos.get("tp1_hit"):
-                    new_sl = latest["high"]
-                    if new_sl < pos["sl"] and new_sl > latest["close"]:
-                        pos["sl"] = new_sl
+                    pos["sl"] = en
+                    TG(f"TP1 HIT: {market}\nSL moved to breakeven.")
             return
-        candle_id = str(candles_closed[-1]["time"])
-        if state["last_processed"].get(market) == candle_id:
+        cid = str(cc[-1]["time"])
+        if st["lp"].get(market) == cid:
             return
-        state["last_processed"][market] = candle_id
-        closes = [c["close"] for c in candles_closed]
-        ema_list = calc_ema(closes, 5)
-        if not ema_list:
-            return
-        ema_val = ema_list[-1]
-        live = candles_live[-1]
-        prev = candles_closed[-1]
+        st["lp"][market] = cid
+        emv = EMA([c["close"] for c in cc], 5)[-1]
+        c1 = GC(symbol, "1h", 100)
+        c4 = GC(symbol, "4h", 100)
+        tr4, sup, res, cn, pat = A4(c4)
+        s1 = SIDE(c1)
+        live = cc[-1]
+        prev = cc[-2]
         p5 = live["close"]
-        candles_1h = get_candles(symbol, "1h", 100)
-        candles_4h = get_candles(symbol, "4h", 100)
-        a4 = analyze_4h(candles_4h)
-        side_1h = side_from_ema(candles_1h)
-        side_5m = None
-        if p5 > ema_val and prev["close"] <= ema_val:
-            side_5m = "LONG"
-        if p5 < ema_val and prev["close"] >= ema_val:
-            side_5m = "SHORT"
-        if side_5m is None:
+        s5 = None
+        if p5 > emv and prev["close"] <= emv:
+            s5 = "LONG"
+        if p5 < emv and prev["close"] >= emv:
+            s5 = "SHORT"
+        if s5 is None or s1 != s5:
             return
-        if side_1h != side_5m:
-            return
-        side = side_5m
-        news = hybrid_news_bias(state, market)
+        side = s5
+        news = NB(st, market)
         if news:
             exp = "bullish" if side == "LONG" else "bearish"
             if news["bias"] != exp:
                 return
-        entry_type = "INSTANT" if live["high"] > live["low"] and abs(live["close"] - live["open"]) / (live["high"] - live["low"]) > 0.6 else "CLOSE_WAIT"
-        if entry_type == "CLOSE_WAIT":
-            if side == "LONG" and not (prev["close"] > ema_val):
+        et = "INSTANT" if live["high"] > live["low"] and abs(live["close"] - live["open"]) / (live["high"] - live["low"]) > 0.6 else "CLOSE_WAIT"
+        if et == "CLOSE_WAIT":
+            if side == "LONG" and not (prev["close"] > emv):
                 return
-            if side == "SHORT" and not (prev["close"] < ema_val):
+            if side == "SHORT" and not (prev["close"] < emv):
                 return
-        if side == "LONG":
-            sl = prev["low"]
-            if sl >= p5:
-                sl = p5 * 0.998
-        else:
-            sl = prev["high"]
-            if sl <= p5:
-                sl = p5 * 1.002
+        sl = prev["low"] if side == "LONG" else prev["high"]
+        if side == "LONG" and sl >= p5:
+            sl = p5 * 0.998
+        if side == "SHORT" and sl <= p5:
+            sl = p5 * 1.002
         risk = abs(p5 - sl)
         if risk <= 0:
             return
-        tp1 = p5 + risk * TP1_R if side == "LONG" else p5 - risk * TP1_R
-        qty = calc_qty(state["capital"], p5, sl)
+        tp1 = p5 + risk * 1.2 if side == "LONG" else p5 - risk * 1.2
+        qty = min((st["capital"] * 0.01 / risk), st["capital"] / p5) if p5 > 0 else 0
         if qty <= 0:
             return
-        state["positions"][market] = {"side": side, "entry": p5, "sl": sl, "initial_sl": sl, "tp1": tp1, "quantity": qty, "risk": risk, "tp1_hit": False, "opened_at": live["time"], "news_title": news.get("title", "") if news else "", "news_bias": news.get("bias", "") if news else "", "entry_type": entry_type}
-        save_state(state)
-        chart_path = str(ROOT / f"chart_{market}.png")
-        ok_chart = draw_chart(candles_live, p5, sl, tp1, f"{market} 5m - {side} - Entry {p5:.2f}", chart_path)
-        cap = f"ENTRY {market} {side} - {entry_type}\nEn {p5:.2f} SL {sl:.2f} TP1 {tp1:.2f}\nQty {qty:.6f} EMA5 {ema_val:.2f}\n1H: {side_1h} 5M: {side_5m}\n4H: Trend {a4['trend']} Support {a4['support']:.2f} Resistance {a4['resistance']:.2f} Candle {a4['candle']} Pattern {a4['pattern']}\nNews: {'Badi News - ' + news.get('title','') if news else 'Koi Badi News Nahi'}"
-        if ok_chart:
-            telegram_photo(chart_path, cap)
+        st["pos"][market] = {"side": side, "entry": p5, "sl": sl, "tp1": tp1, "quantity": qty, "tp1_hit": False, "entry_type": et}
+        SV(st)
+        ok = CHART(cc, p5, sl, tp1, f"{market} 5m - {side}", str(ROOT / f"chart_{market}.png"))
+        cap = f"ENTRY {market} {side} - {et}\nEn {p5:.2f} SL {sl:.2f} TP1 {tp1:.2f}\nQty {qty:.6f} EMA5 {emv:.2f}\n1H: {s1} 5M: {s5}\n4H: Trend {tr4} Support {sup:.2f} Resistance {res:.2f} Candle {cn} Pattern {pat}\nNews: {'Badi News' if news else 'Koi Badi News Nahi'}"
+        if ok:
+            TP(str(ROOT / f"chart_{market}.png"), cap)
         else:
-            telegram(cap)
+            TG(cap)
     except Exception as e:
-        log.exception("Market error %s %s", market, e)
-def close_position(state, market, exit_price, reason, candles_live=None):
-    pos = state["positions"].get(market)
-    if not pos:
-        return
-    entry = pos["entry"]
-    qty = pos["quantity"]
-    pnl = (exit_price - entry) * qty if pos["side"] == "LONG" else (entry - exit_price) * qty
-    state["capital"] += pnl
-    state["trades"].append({"market": market, "side": pos["side"], "entry": entry, "exit": exit_price, "quantity": qty, "pnl": pnl, "reason": reason, "closed_at": datetime.now(timezone.utc).isoformat()})
-    del state["positions"][market]
-    telegram(f"TRADE CLOSED {market}\nReason: {reason}\nEntry: {entry:.2f}\nExit: {exit_price:.2f}\nP&L: {pnl:.2f}\nCapital: {state['capital']:.2f}")
-def main():
-    if os.getenv("TRADING_MODE", "PAPER").upper() != "PAPER":
-        raise RuntimeError("PAPER mode only")
-    state = load_state()
+        log.exception("Market %s %s", market, e)
+def MAIN():
+    st = LS()
     try:
-        decisions = scan_and_analyze(state)
-        for item in decisions:
-            analysis = item.get("analysis", {})
-            if not analysis.get("relevant"):
+        dec = scan_and_analyze(st)
+        for it in dec:
+            a = it.get("analysis", {})
+            if not a.get("relevant") or a.get("importance") != "high":
                 continue
-            if analysis.get("importance") != "high":
+            if max(a.get("btc", {}).get("confidence", 0), a.get("gold", {}).get("confidence", 0)) < 80:
                 continue
-            btc_conf = analysis.get("btc", {}).get("confidence", 0)
-            gold_conf = analysis.get("gold", {}).get("confidence", 0)
-            if max(btc_conf, gold_conf) < 80:
-                continue
-            telegram(f"HIGH IMPACT NEWS\n\n{item.get('title','')}\n\n{analysis.get('summary','')}\n\nBTC: {analysis.get('btc',{}).get('bias')} GOLD: {analysis.get('gold',{}).get('bias')}\nSource: {item.get('url','')}")
-        save_state(state)
+            TG(f"HIGH IMPACT NEWS\n\n{it.get('title','')}\n\n{a.get('summary','')}\n\nBTC: {a.get('btc',{}).get('bias')} GOLD: {a.get('gold',{}).get('bias')}\nSource: {it.get('url','')}")
+        SV(st)
     except Exception:
-        log.exception("News engine failed")
-    nifty_trade(state)
-    save_state(state)
-    for market, symbol in {"BTC": "BTCUSD", "GOLD": "GOLDUSD"}.items():
-        try:
-            process_market(state, market, symbol)
-            save_state(state)
-        except Exception as e:
-            log.exception("Market error %s %s", market, e)
-    save_state(state)
-    now_ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
-    today = now_ist.strftime("%Y-%m-%d")
-    if now_ist.hour == 15 and 30 <= now_ist.minute < 35:
-        if state.get("nifty_report_sent_today") != today:
-            done = state.get("nifty_done", [])
-            wins = sum(1 for x in done if x["p"] > 0)
-            tot = len(done)
-            net = sum(x["p"] for x in done)
-            if tot == 0:
-                telegram(f"NIFTY DAILY REPORT - 3:30 PM\nAaj NIFTY me koi Trade nahi bana\nTotal 0 Win 0 Net P&L 0\nKal 9:15 se fir se Entry dekhega")
-            else:
-                telegram(f"NIFTY DAILY REPORT - 3:30 PM\nTotal {tot} Win {wins} Net P&L {N(net)}")
-            state["nifty_done"] = []
-            state["nifty_report_sent_today"] = today
-            save_state(state)
-    if now_ist.hour == 23 and now_ist.minute < 10:
-        if state.get("crypto_report_sent_today") != today:
-            trades = state.get("trades", [])
-            wins = sum(1 for x in trades if x["pnl"] > 0)
-            tot = len(trades)
-            net = sum(x["pnl"] for x in trades)
-            if tot == 0:
-                telegram(f"DAILY REPORT - PAPER TRADE\nAaj BTC / GOLD me koi Trade nahi bana\nTotal 0 Win 0 Net P&L 0\nCapital {state['capital']:.2f}")
-            else:
-                telegram(f"DAILY REPORT - PAPER TRADE\nTotal {tot} Win {wins} Net P&L {net:.2f}\nCapital {state['capital']:.2f}")
-            state["trades"] = []
-            state["crypto_report_sent_today"] = today
-            save_state(state)
+        log.exception("News fail")
+    NFT(st)
+    SV(st)
+    for m, sym in {"BTC": "BTCUSD", "GOLD": "GOLDUSD"}.items():
+        PROC(st, m, sym)
+        SV(st)
+    SV(st)
+    now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    today = now.strftime("%Y-%m-%d")
+    if now.hour == 15 and 30 <= now.minute < 35 and st.get("nr") != today:
+        done = st.get("nd", [])
+        tot = len(done)
+        wins = sum(1 for x in done if x.get("p", 0) > 0)
+        net = sum(x.get("p", 0) for x in done)
+        if tot == 0:
+            TG("NIFTY DAILY REPORT - 3:30 PM\nAaj NIFTY me koi Trade nahi bana\nTotal 0 Win 0 Net P&L 0")
+        else:
+            TG(f"NIFTY DAILY REPORT - 3:30 PM\nTotal {tot} Win {wins} Net P&L {N(net)}")
+        st["nd"] = []
+        st["nr"] = today
+        SV(st)
+    if now.hour == 23 and now.minute < 10 and st.get("cr") != today:
+        tr = st.get("tr", [])
+        tot = len(tr)
+        wins = sum(1 for x in tr if x.get("pnl", 0) > 0)
+        net = sum(x.get("pnl", 0) for x in tr)
+        if tot == 0:
+            TG(f"DAILY REPORT - PAPER TRADE\nAaj BTC / GOLD me koi Trade nahi bana\nTotal 0 Win 0 Net P&L 0\nCapital {st['capital']:.2f}")
+        else:
+            TG(f"DAILY REPORT - PAPER TRADE\nTotal {tot} Win {wins} Net P&L {net:.2f}\nCapital {st['capital']:.2f}")
+        st["tr"] = []
+        st["cr"] = today
+        SV(st)
 if __name__ == "__main__":
-    main()
+    MAIN()
