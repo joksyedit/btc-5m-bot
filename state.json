@@ -1,14 +1,1 @@
-{
-  "capital": 10000.0,
-  "positions": {},
-  "last_processed": {
-    "BTC": "1797505800"
-  },
-  "trades": [],
-  "processed_news": [],
-  "news_analysis": [],
-  "version": 3,
-  "nifty_open": {},
-  "nifty_done": [],
-  "cool": {}
-}
+
