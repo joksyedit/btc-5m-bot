@@ -5,7 +5,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from news_engine import scan_and_analyze, get_news_bias
-
 ROOT = Path(__file__).resolve().parent
 STATE_FILE = ROOT / "state.json"
 BASE_URL = "https://api.india.delta.exchange"
@@ -19,16 +18,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("HumanBot")
 SESSION = requests.Session()
 SESSION.headers.update({"Accept": "application/json", "User-Agent": "HumanPaperBot/2.0"})
-
 def N(x):
     try:
         return str(int(float(x)))
     except Exception:
         return "0"
-
 def default_state():
     return {"capital": CAPITAL, "positions": {}, "last_processed": {}, "trades": [], "processed_news": [], "news_analysis": [], "version": 4, "nifty_open": {}, "nifty_done": [], "cool": {}, "nifty_report_sent_today": "", "crypto_report_sent_today": ""}
-
 def load_state():
     if not STATE_FILE.exists():
         return default_state()
@@ -50,13 +46,11 @@ def load_state():
         if not isinstance(v, dict) or "entry" not in v or "sl" not in v:
             del d["positions"][k]
     return d
-
 def save_state(state):
     tmp = STATE_FILE.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
     os.replace(tmp, STATE_FILE)
-
 def telegram(message):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         return False
@@ -65,7 +59,6 @@ def telegram(message):
         return bool(r.json().get("ok"))
     except Exception:
         return False
-
 def telegram_photo(path, caption):
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         return False
@@ -76,7 +69,6 @@ def telegram_photo(path, caption):
     except Exception as e:
         log.warning("Photo fail %s", e)
         return False
-
 def get_candles(symbol, resolution="5m", count=150):
     now = int(datetime.now(timezone.utc).timestamp())
     intervals = {"5m": 300, "1h": 3600, "4h": 14400}
@@ -94,7 +86,6 @@ def get_candles(symbol, resolution="5m", count=150):
     current_bucket = now - (now % interval)
     candles = [c for c in candles if c["time"] + interval <= current_bucket]
     return candles[-count:]
-
 def get_live_candles_delta(symbol, count=60):
     now = int(datetime.now(timezone.utc).timestamp())
     interval = 300
@@ -107,7 +98,6 @@ def get_live_candles_delta(symbol, count=60):
         candles.append({"time": int(row["time"]), "open": float(row["open"]), "high": float(row["high"]), "low": float(row["low"]), "close": float(row["close"]), "volume": float(row.get("volume", 0))})
     candles.sort(key=lambda x: x["time"])
     return candles[-count:]
-
 def gj_yahoo(sym, interval, range_):
     try:
         url = "https://query1.finance.yahoo.com/v8/finance/chart/" + sym + "?range=" + range_ + "&interval=" + interval
@@ -124,7 +114,6 @@ def gj_yahoo(sym, interval, range_):
         return out
     except Exception:
         return []
-
 def get_nifty_live_premium(strike, opt_type):
     try:
         s = requests.Session()
@@ -141,7 +130,6 @@ def get_nifty_live_premium(strike, opt_type):
     except Exception as e:
         log.warning("NIFTY Premium Error %s", e)
         return None, 0, 0
-
 def calc_ema(values, period=5):
     if len(values) < period:
         return []
@@ -150,7 +138,6 @@ def calc_ema(values, period=5):
     for price in values[period:]:
         res.append((price - res[-1]) * mult + res[-1])
     return res
-
 def draw_chart(candles, entry, sl, tp1, title, path):
     data = candles[-48:]
     if len(data) < 10:
@@ -179,7 +166,6 @@ def draw_chart(candles, entry, sl, tp1, title, path):
     except Exception as e:
         log.warning("Chart fail %s", e)
         return False
-
 def candle_name(c):
     body = abs(c["close"] - c["open"])
     rng = c["high"] - c["low"]
@@ -188,7 +174,10 @@ def candle_name(c):
     if body / rng < 0.2:
         return "Doji"
     if body / rng > 0.6:
-        return "Strong Green" if c["close"] > c["open"] else "Strong Red"
+        if c["close"] > c["open"]:
+            return "Strong Green"
+        else:
+            return "Strong Red"
     upper = c["high"] - max(c["open"], c["close"])
     lower = min(c["open"], c["close"]) - c["low"]
     if lower > body * 2 and upper < body:
@@ -196,7 +185,6 @@ def candle_name(c):
     if upper > body * 2 and lower < body:
         return "Shooting Star"
     return "Normal"
-
 def pattern_name(candles):
     if len(candles) < 10:
         return "No Pattern"
@@ -215,7 +203,6 @@ def pattern_name(candles):
     if lows[-1] < min(lows[:-1]) * 1.001 and highs[-1] < max(highs):
         return "Breakdown Down"
     return "Range / Flag"
-
 def analyze_4h(candles):
     if len(candles) < 20:
         return {"trend": "NEUTRAL", "support": 0, "resistance": 0, "candle": "-", "pattern": "-"}
@@ -230,7 +217,6 @@ def analyze_4h(candles):
     support = min(c["low"] for c in candles[-20:])
     resistance = max(c["high"] for c in candles[-20:])
     return {"trend": trend, "support": support, "resistance": resistance, "candle": candle_name(candles[-1]), "pattern": pattern_name(candles)}
-
 def side_from_ema(candles):
     if len(candles) < 10:
         return None
@@ -245,8 +231,7 @@ def side_from_ema(candles):
     if closes[-1] < ema[-1]:
         return "SHORT"
     return None
-
-def decide_entry_type(live_candle, news_ok):
+    def decide_entry_type(live_candle, news_ok):
     body = abs(live_candle["close"] - live_candle["open"])
     total = live_candle["high"] - live_candle["low"]
     strong = False
@@ -255,7 +240,6 @@ def decide_entry_type(live_candle, news_ok):
     if strong and news_ok:
         return "INSTANT"
     return "CLOSE_WAIT"
-
 def recent_news(state):
     cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
     valid = []
@@ -268,10 +252,8 @@ def recent_news(state):
         except Exception:
             continue
     return valid
-
 def hybrid_news_bias(state, asset):
     return get_news_bias(recent_news(state), asset)
-
 def calc_qty(capital, entry, sl):
     risk_amt = capital * RISK_PERCENT / 100
     risk_unit = abs(entry - sl)
@@ -280,7 +262,6 @@ def calc_qty(capital, entry, sl):
     qty = risk_amt / risk_unit
     max_q = capital / entry if entry > 0 else 0
     return max(0.0, min(qty, max_q))
-
 def nifty_trade(state):
     try:
         now = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
@@ -333,11 +314,8 @@ def nifty_trade(state):
                 telegram(f"TRADE CLOSE NIFTY {t.get('opt','')} - MARKET BAND\nExit Premium LIVE {N(cur_prem)}\nP&L {N(pnl)}")
                 return
             return
-        # Naya Entry - 1H + 5M dono ek side hone chahiye
         news = hybrid_news_bias(state, "BTC")
         news_ok = True
-        if news and news.get("bias") in ("bullish", "bearish"):
-            news_ok = True
         side_1h = side_from_ema(candles_1h)
         side_5m = None
         if p5 > ema_val and prev["close"] <= ema_val:
@@ -395,7 +373,6 @@ def nifty_trade(state):
             telegram(cap)
     except Exception as e:
         log.exception("Nifty Error %s", e)
-
 def process_market(state, market, symbol):
     try:
         candles_closed = get_candles(symbol, "5m", 150)
@@ -450,7 +427,6 @@ def process_market(state, market, symbol):
         live = candles_live[-1]
         prev = candles_closed[-1]
         p5 = live["close"]
-        # 1H + 5M alignment
         candles_1h = get_candles(symbol, "1h", 100)
         candles_4h = get_candles(symbol, "4h", 100)
         a4 = analyze_4h(candles_4h)
@@ -468,7 +444,7 @@ def process_market(state, market, symbol):
         news = hybrid_news_bias(state, market)
         if news:
             exp = "bullish" if side == "LONG" else "bearish"
-           if news["bias"] != exp:
+            if news["bias"] != exp:
                 return
         entry_type = decide_entry_type(live, True)
         if entry_type == "CLOSE_WAIT":
@@ -502,7 +478,6 @@ def process_market(state, market, symbol):
             telegram(cap)
     except Exception as e:
         log.exception("Market error %s %s", market, e)
-
 def close_position(state, market, exit_price, reason, candles_live=None):
     pos = state["positions"].get(market)
     if not pos:
@@ -514,7 +489,6 @@ def close_position(state, market, exit_price, reason, candles_live=None):
     state["trades"].append({"market": market, "side": pos["side"], "entry": entry, "exit": exit_price, "quantity": qty, "pnl": pnl, "reason": reason, "closed_at": datetime.now(timezone.utc).isoformat()})
     del state["positions"][market]
     telegram(f"TRADE CLOSED {market}\nReason: {reason}\nEntry: {entry:.2f}\nExit: {exit_price:.2f}\nP&L: {pnl:.2f}\nCapital: {state['capital']:.2f}")
-
 def main():
     if os.getenv("TRADING_MODE", "PAPER").upper() != "PAPER":
         raise RuntimeError("PAPER mode only")
@@ -527,7 +501,6 @@ def main():
                 continue
             if analysis.get("importance") != "high":
                 continue
-            # Sirf Badi News Telegram pe - Confidence 80+ wali hi
             btc_conf = analysis.get("btc", {}).get("confidence", 0)
             gold_conf = analysis.get("gold", {}).get("confidence", 0)
             if max(btc_conf, gold_conf) < 80:
@@ -573,6 +546,5 @@ def main():
             state["trades"] = []
             state["crypto_report_sent_today"] = today
             save_state(state)
-
 if __name__ == "__main__":
     main()
